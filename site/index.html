@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <style>
 /* VOICE: utile e asciutto, come il cartello prezzi di un distributore.
    IDEA: il totem prezzi a bordo strada, cifre grandi su fondo scuro.
@@ -58,6 +59,18 @@ ol.list{list-style:none;margin:0 0 28px;padding:0;display:grid;gap:10px}
 .meta .old{color:var(--warn)}
 .meta a{color:var(--ink);font-weight:600;margin-left:auto;padding:10px 0}
 .others{grid-column:1/-1;font-size:14px;color:var(--mute)}
+.map{height:min(52vh,420px);border-radius:12px;border:1px solid var(--line);margin:0 0 14px;z-index:0;background:var(--card)}
+.map[hidden]{display:none}
+.pin{background:#fff;color:#15181c;border:2px solid #15181c;border-radius:8px;padding:1px 5px;font:700 14px/1.2 "Barlow Condensed",sans-serif;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.35);transform:translate(-50%,-100%);display:inline-block;position:relative}
+.pin::after{content:"";position:absolute;left:50%;bottom:-6px;margin-left:-5px;border:5px solid transparent;border-top-color:#15181c;border-bottom:0}
+.pin.lo{background:#2f9e44;border-color:#1d6b2c;color:#fff}.pin.lo::after{border-top-color:#1d6b2c}
+.pin.hi{background:#e9e9e4;color:#666}
+.pin.best{background:var(--acc);border-color:#15181c;color:#1a1400;font-size:16px;z-index:1000}
+.me{width:16px;height:16px;border-radius:50%;background:#1c7ed6;border:3px solid #fff;box-shadow:0 0 0 2px #1c7ed6}
+.leaflet-div-icon{background:none;border:0}
+.leaflet-popup-content{font:15px/1.4 Barlow,sans-serif;margin:10px 12px}
+.leaflet-popup-content b{font-size:16px}
+.st .onmap{background:none;border:0;color:var(--ink);font:600 14px Barlow,sans-serif;padding:10px 0;cursor:pointer;text-decoration:underline}
 footer{color:var(--mute);font-size:14px;padding:4px 0 32px}
 footer a{color:inherit}
 @media(max-width:420px){.board{grid-template-columns:1fr}}
@@ -93,12 +106,14 @@ footer a{color:inherit}
     </div>
   </div>
   <p class="status" id="status" aria-live="polite"></p>
+  <div class="map" id="map" hidden aria-label="Mappa dei distributori"></div>
   <ol class="list" id="list"></ol>
   <footer>
     Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> (licenza IODL 2.0). I prezzi vengono letti ogni 30 minuti dal servizio in tempo reale del Ministero; se non risponde, l'app usa il file giornaliero con i prezzi delle 8:00. Ogni distributore mostra quando il gestore ha comunicato il prezzo. Sito ufficiale: <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.
   </footer>
 </main>
 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -160,6 +175,34 @@ async function tilesFor(lat, lng, rkm) {
   return out;
 }
 
+let map = null, layer = null;
+const markers = new Map();
+function drawMap(rows, cheap, lat, lng, R) {
+  if (!window.L) return;
+  const el = $('map'); el.hidden = false;
+  if (!map) {
+    map = L.map(el, { zoomControl: true, attributionControl: true, zoomSnap: 0.25 });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+    layer = L.layerGroup().addTo(map);
+  }
+  layer.clearLayers(); markers.clear();
+  L.circle([lat, lng], { radius: R * 1000, color: '#1c7ed6', weight: 1, fillOpacity: .04, interactive: false }).addTo(layer);
+  L.marker([lat, lng], { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }), interactive: false, zIndexOffset: -100 }).addTo(layer);
+  const ps = rows.map(r => r.p).sort((a, b) => a - b);
+  const lo = ps[Math.floor(ps.length / 3)], hi = ps[Math.floor(ps.length * 2 / 3)];
+  const shown = rows.slice(0, 150);
+  for (const r of shown) {
+    const s = r.s, cls = r === cheap ? 'best' : r.p <= lo ? 'lo' : r.p >= hi ? 'hi' : '';
+    const m = L.marker([s[6], s[7]], {
+      icon: L.divIcon({ className: '', html: `<div class="pin ${cls}">${eur(r.p)}</div>`, iconSize: [0, 0], iconAnchor: [0, 0] }),
+      zIndexOffset: r === cheap ? 1000 : cls === 'lo' ? 500 : 0, title: (s[2] || '') + ' ' + eur(r.p),
+    }).bindPopup(`<b>${esc(s[2] || 'Distributore')}</b> · ${esc(s[1])}<br>${eur(r.p)} €/l ${r.self ? 'self' : 'servito'} · ${esc(km(r.d))}<br><small>comunicato il ${esc(fmtDate(r.dt))}</small><br><a href="https://www.google.com/maps/dir/?api=1&destination=${s[6]},${s[7]}" target="_blank" rel="noopener">Portami qui</a>`);
+    m.addTo(layer); markers.set(String(s[0]), m);
+  }
+  map.invalidateSize();
+  map.fitBounds(L.latLng(lat, lng).toBounds(R * 2000), { padding: [8, 8] });
+}
+
 async function render() {
   for (const k of ['fuel', 'mode', 'radius', 'sort', 'prem']) store.set(k, S[k]);
   setSeg('fuel', S.fuel); setSeg('mode', S.mode);
@@ -194,6 +237,7 @@ async function render() {
     $('list').innerHTML = '';
     $('board').innerHTML = `<div class="panel empty-board">Nessun distributore con ${esc(F.label)} ${S.mode === 'self' ? 'self ' : S.mode === 'serv' ? 'servito ' : ''}entro ${R} km${esc(where)}. Prova ad allargare il raggio.</div>`;
     status('');
+    if (map) { layer.clearLayers(); }
     return;
   }
   const cheap = rows.reduce((m, r) => r.p < m.p ? r : m, rows[0]);
@@ -208,6 +252,7 @@ async function render() {
       <div class="mid num">${eur(avg)} €</div>
       <div class="lbl" style="margin-top:8px">Il più vicino</div><div class="mid num" style="font-size:26px">${eur(near.p)} € · ${esc(km(near.d))}</div>
       ${save >= 0.5 ? `<div class="save">Un pieno da 50 l al più economico: ${save.toFixed(2).replace('.', ',')} € in meno della media</div>` : ''}</div>`;
+  drawMap(rows, cheap, lat, lng, R);
   const estr = meta.tempo_reale ? new Date(meta.tempo_reale).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }) : meta.estrazione;
   $('list').innerHTML = rows.slice(0, 80).map(r => {
     const s = r.s, age = dayDiff(r.dt, estr), old = age > 7;
@@ -218,7 +263,7 @@ async function render() {
       <div class="addr">${s[3] ? esc(s[3]) + ', ' + esc(s[4]) + ' (' + esc(s[5]) + ')' : 'Indirizzo non disponibile'}${s[8] ? ' · autostradale' : ''}</div>
       <div class="meta"><span class="num" style="font-size:17px;color:var(--ink)">${esc(km(r.d))}</span>
         <span class="${old ? 'old' : ''}">prezzo comunicato il ${esc(fmtDate(r.dt))}${old ? ` (${age} giorni prima)` : ''}</span>
-        <a href="${nav}" target="_blank" rel="noopener">Portami qui</a></div>
+        <button class="onmap" data-id="${esc(s[0])}">Sulla mappa</button><a href="${nav}" target="_blank" rel="noopener">Portami qui</a></div>
     </li>`;
   }).join('');
   status(`${rows.length} distributori entro ${R} km${where}${rows.length > 80 ? ', mostro i primi 80' : ''}.`);
@@ -241,6 +286,12 @@ async function loadComuni() {
 }
 
 $('gps').addEventListener('click', locate);
+$('list').addEventListener('click', e => {
+  const b = e.target.closest('.onmap'); if (!b || !map) return;
+  const m = markers.get(b.dataset.id); if (!m) { status('Questo distributore è fuori dai 150 mostrati sulla mappa.'); return }
+  $('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  map.setView(m.getLatLng(), Math.max(map.getZoom(), 15)); m.openPopup();
+});
 $('q').addEventListener('focus', loadComuni);
 $('q').addEventListener('change', async () => {
   await loadComuni();
