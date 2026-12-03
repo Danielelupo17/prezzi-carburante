@@ -1,0 +1,18 @@
+name: Sonda API tempo reale
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          U=https://carburanti.mise.gov.it/ospzApi
+          for r in 10 50 200; do
+            /usr/bin/time -f "t=%es" curl -sS -m 60 -o z.json -w "zone r=$r http=%{http_code} bytes=%{size_download}\n" -X POST $U/search/zone -H "Content-Type: application/json" -d "{\"points\":[{\"lat\":41.9028,\"lng\":12.4964}],\"radius\":$r}" || true
+            python3 -c "import json;d=json.load(open('z.json'));print('N',len(d.get('results',[])), str(d)[:200] if not d.get('results') else '')" || true
+          done
+          for body in '{"region":null,"province":"RM","town":null,"fuelType":null,"refuelingMode":null,"priceOrder":"asc"}' '{"province":"RM"}' '{"region":12}'; do
+            curl -sS -m 60 -o a.json -w "area http=%{http_code} bytes=%{size_download}\n" -X POST $U/search/area -H "Content-Type: application/json" -d "$body" || true
+            python3 -c "import json;d=json.load(open('a.json'));print('N',len(d.get('results',[])), str(d)[:300])" || true
+          done
+          curl -sS -m 30 $U/registry/province | head -c 600; echo
+          curl -sS -m 30 $U/registry/region | head -c 600; echo
