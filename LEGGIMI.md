@@ -52,3 +52,15 @@ Sul telefono, dal browser: "Aggiungi a schermata Home" per averla come un'app.
 - Se neghi il permesso di posizione puoi cercare un comune.
 - "Includi premium" aggiunge gasolio/benzina speciali (Blue Diesel, HVO, ecc.).
 - Licenza dei dati: IODL 2.0.
+
+## Storico degli ultimi 15 giorni
+
+Ogni distributore mostra un piccolo grafico con il prezzo self più basso del carburante scelto,
+un valore al giorno per gli ultimi 15 giorni (`site/data/storico/`).
+Il Ministero non pubblica uno storico recente giorno per giorno (l'archivio esce a trimestri),
+quindi lo storico si costruisce da solo:
+- dal giorno in cui il gestore ha comunicato il prezzo attuale fino a oggi il prezzo è noto;
+- i giorni precedenti vengono dalle esecuzioni passate: a ogni giro il workflow rilegge lo storico
+  già pubblicato sul sito (variabile `STORICO_URL`) e aggiunge la giornata di oggi.
+
+Dopo 15 giorni di funzionamento del workflow lo storico è completo per tutti i distributori.
