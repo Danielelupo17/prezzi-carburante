@@ -112,6 +112,28 @@ ol.list{list-style:none;margin:0;padding:0}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif}
 @media(prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}}
 
+.tabs{margin:14px 0 0;max-width:420px}
+.tabs button{flex:1}
+.route{display:grid;gap:10px;margin:16px 0}
+.route[hidden],.find[hidden]{display:none}
+.rrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.place{position:relative;flex:1 1 260px;display:flex;gap:6px;align-items:center}
+.place b{font-size:13px;color:var(--mute);width:16px}
+.place input{flex:1;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--card)}
+.place input.ok{border-color:var(--acc-bg)}
+.sugg{position:absolute;left:22px;right:0;top:100%;z-index:500;margin:2px 0 0;padding:0;list-style:none;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.15);overflow:hidden}
+.sugg button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 12px;cursor:pointer;min-height:44px}
+.sugg button:hover,.sugg button:focus-visible{background:var(--bg)}
+.sugg small{color:var(--mute)}
+.opts{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:14px}
+.opts label{display:flex;gap:6px;align-items:center;color:var(--mute)}
+.opts input{width:72px;min-height:40px;padding:0 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.dev{color:var(--ink)}
+.dev.est{color:var(--mute)}
+.cost{grid-column:2;text-align:right;font-size:13px;color:var(--mute)}
+.cost b{color:var(--ink)}
+body.view-route #radius{display:none}
+body.view-route .st.best h3::after{content:"conviene"}
 footer{color:var(--mute);font-size:13px;padding:16px 0 32px;border-top:1px solid var(--line)}
 footer p{margin:0 0 6px;max-width:75ch}
 
@@ -136,7 +158,22 @@ footer p{margin:0 0 6px;max-width:75ch}
 <header class="wrap">
   <h1>Prezzi carburante vicino a te</h1>
   <p class="src" id="src">Caricamento dei dati…</p>
-  <div class="find">
+  <div class="seg mode tabs" id="view" role="group" aria-label="Vista">
+    <button data-v="near">Vicino a me</button><button data-v="route">Sul percorso</button>
+  </div>
+  <form class="route" id="route" hidden autocomplete="off">
+    <div class="rrow">
+      <div class="place"><b>Da</b><input id="from" placeholder="La mia posizione" aria-label="Partenza (vuoto = la mia posizione)"><ul class="sugg" id="from-s" hidden></ul></div>
+      <div class="place"><b>A</b><input id="to" placeholder="Destinazione: città o indirizzo" aria-label="Destinazione" required><ul class="sugg" id="to-s" hidden></ul></div>
+    </div>
+    <div class="opts">
+      <label>Deviazione max <select id="maxdev"><option value="2">+2 km</option><option value="5">+5 km</option><option value="10">+10 km</option><option value="20">+20 km</option></select></label>
+      <label>Litri da fare <input type="number" id="liters" min="5" max="120" step="1" inputmode="numeric"></label>
+      <label>Consumo l/100 km <input type="number" id="cons" min="2" max="25" step="0.1" inputmode="decimal"></label>
+      <button class="btn pri" id="go">Trova sul percorso</button>
+    </div>
+  </form>
+  <div class="find" id="find">
     <button class="btn pri" id="gps">Usa la mia posizione</button>
     <input type="search" id="q" list="comuni" placeholder="oppure cerca un comune" autocomplete="off" aria-label="Cerca un comune">
     <datalist id="comuni"></datalist>
@@ -153,7 +190,7 @@ footer p{margin:0 0 6px;max-width:75ch}
       <button data-v="self">Self</button><button data-v="serv">Servito</button><button data-v="any">Entrambi</button>
     </div>
     <select id="radius" aria-label="Raggio"><option value="3">Entro 3 km</option><option value="5">Entro 5 km</option><option value="10">Entro 10 km</option><option value="20">Entro 20 km</option></select>
-    <select id="sort" aria-label="Ordina"><option value="price">Per prezzo, poi data</option><option value="date">Per data, poi prezzo</option><option value="dist">Per distanza</option></select>
+    <select id="sort" aria-label="Ordina"><option value="price">Per prezzo, poi data</option><option value="date">Per data, poi prezzo</option><option value="dist">Per distanza</option><option value="cost" hidden>Per costo del pieno</option><option value="along" hidden>Per ordine sul percorso</option></select>
     <label class="chk"><input type="checkbox" id="prem"> Includi premium</label>
   </div>
   <p class="status" id="status" aria-live="polite"></p>
@@ -166,6 +203,7 @@ footer p{margin:0 0 6px;max-width:75ch}
 <footer class="wrap">
   <p>Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> (licenza IODL 2.0). I prezzi vengono letti ogni 30 minuti dal servizio in tempo reale del Ministero; se non risponde, si usa il file giornaliero con i prezzi delle 8:00.</p>
   <p>Per ogni distributore c'è la data in cui il gestore ha comunicato il prezzo (in arancione se ha più di 7 giorni) e l'andamento degli ultimi 15 giorni, col prezzo self più basso di ogni giorno. "Premium" aggiunge Blue Diesel, HVO, V-Power e simili.</p>
+  <p>Sul percorso: il costo del pieno somma il prezzo per i litri da fare e il carburante consumato per la deviazione. La deviazione è calcolata sul percorso stradale vero per i distributori più convenienti ("stima" per gli altri). Percorsi da <a href="https://project-osrm.org/">OSRM</a>, ricerca indirizzi da <a href="https://photon.komoot.io/">Photon</a>.</p>
   <p>Mappa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Sito ufficiale: <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.</p>
 </footer>
 
@@ -178,7 +216,7 @@ const eur = p => p.toFixed(3).replace('.', ',');
 const km = d => d < 1 ? Math.round(d * 1000) + ' m' : d.toFixed(1).replace('.', ',') + ' km';
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('pc_' + k)) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem('pc_' + k, JSON.stringify(v)) } catch {} } };
 
-const S = { fuel: store.get('fuel', 'diesel'), mode: store.get('mode', 'self'), radius: store.get('radius', '5'), sort: store.get('sort', 'price'), prem: store.get('prem', false), pos: null, place: '' };
+const S = { view: store.get('view', 'near'), maxdev: store.get('maxdev', '5'), liters: store.get('liters', 40), cons: store.get('cons', 6), fuel: store.get('fuel', 'diesel'), mode: store.get('mode', 'self'), radius: store.get('radius', '5'), sort: store.get('sort', 'price'), prem: store.get('prem', false), pos: null, place: '' };
 let meta = null, comuni = null;
 const tileCache = new Map();
 
@@ -288,16 +326,43 @@ function drawMap(rows, cheap, lat, lng, R) {
   map.fitBounds(L.latLng(lat, lng).toBounds(R * 2000), { padding: [8, 8] });
 }
 
-async function render() {
-  for (const k of ['fuel', 'mode', 'radius', 'sort', 'prem']) store.set(k, S[k]);
-  setSeg('fuel', S.fuel); setSeg('mode', S.mode);
+let renderSeq = 0;
+function render() {
+  for (const k of ['view', 'fuel', 'mode', 'radius', 'sort', 'prem', 'maxdev', 'liters', 'cons']) store.set(k, S[k]);
+  setSeg('fuel', S.fuel); setSeg('mode', S.mode); setSeg('view', S.view);
   document.documentElement.dataset.fuel = S.fuel;
+  const R = S.view === 'route';
+  document.body.classList.toggle('view-route', R);
+  $('route').hidden = !R; $('find').hidden = R;
+  for (const o of $('sort').options) o.hidden = R ? o.value === 'dist' : (o.value === 'cost' || o.value === 'along');
+  if (R && S.sort === 'dist') S.sort = 'cost';
+  if (!R && (S.sort === 'cost' || S.sort === 'along')) S.sort = 'price';
   $('radius').value = S.radius; $('sort').value = S.sort; $('prem').checked = S.prem;
+  $('maxdev').value = S.maxdev; $('liters').value = S.liters; $('cons').value = S.cons;
   if (!meta) return;
+  const seq = ++renderSeq;
+  return R ? renderRoute(seq) : renderNear(seq);
+}
+
+// miglior prezzo di un distributore per carburante/modalità/premium scelti
+function bestFuel(t, names, s, F) {
+  let best = null;
+  for (const [fi, p, self, dt] of s[9]) {
+    const n = names[fi];
+    if (S.mode === 'self' && !self) continue;
+    if (S.mode === 'serv' && self) continue;
+    if (!F.base(n) && !(S.prem && F.prem(n))) continue;
+    if (!best || p < best.p) best = { p, self, dt, name: t.f[fi] };
+  }
+  return best;
+}
+
+async function renderNear(seq) {
   if (!S.pos) { emptyBoard('', 'Usa la tua posizione o cerca un comune per vedere i distributori vicini.'); return }
   const [lat, lng] = S.pos, R = +S.radius, F = FUEL[S.fuel];
   status('Cerco i distributori…');
   const tiles = await tilesFor(lat, lng, R);
+  if (seq !== renderSeq) return;
   const rows = [];
   for (const t of tiles) {
     const names = t.f.map(n => n.toLowerCase().trim());
@@ -359,11 +424,260 @@ async function render() {
   status(`${rows.length} distributori entro ${R} km${where}${rows.length > 80 ? ', mostro i primi 80' : ''}.`);
 }
 
+// ---------- Sul percorso ----------
+const RT = { from: store.get('rfrom', null), to: store.get('rto', null), route: null, key: '', detours: new Map() };
+const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
+const ll = p => p[1].toFixed(5) + ',' + p[0].toFixed(5);   // OSRM vuole lng,lat
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const mins = s => s < 3570 ? Math.max(1, Math.round(s / 60)) + ' min' : Math.floor(s / 3600) + ' h ' + String(Math.round(s % 3600 / 60)).padStart(2, '0');
+const navWith = (s, from, to) => `https://www.google.com/maps/dir/?api=1${from ? '&origin=' + from[0] + ',' + from[1] : ''}&destination=${to[0]},${to[1]}&waypoints=${s[6]},${s[7]}&travelmode=driving`;
+
+function ensureMap() {
+  if (!window.L) return false;
+  const el = $('map'); el.hidden = false; document.body.classList.add('has-map');
+  if (!map) {
+    map = L.map(el, { zoomControl: true, attributionControl: true, zoomSnap: 0.25 });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+    layer = L.layerGroup().addTo(map);
+  }
+  layer.clearLayers(); markers.clear();
+  return true;
+}
+
+function herePos() {
+  return new Promise((ok, ko) => {
+    if (S.pos && !S.place) return ok(S.pos);
+    if (!navigator.geolocation) return ko(new Error('geo'));
+    navigator.geolocation.getCurrentPosition(p => { S.pos = [p.coords.latitude, p.coords.longitude]; S.place = ''; store.set('asked', true); ok(S.pos) },
+      ko, { enableHighAccuracy: true, timeout: 15000, maximumAge: 120000 });
+  });
+}
+
+// Ricerca indirizzi (Photon, dati OpenStreetMap)
+function placeLabel(pr) {
+  const a = [pr.name, [pr.street, pr.housenumber].filter(Boolean).join(' ')].filter(Boolean);
+  const c = pr.city || pr.town || pr.village || pr.county || '';
+  if (c && !a.includes(c)) a.push(c);
+  return { main: a.join(', ') || c, sub: [pr.state, pr.country !== 'Italia' ? pr.country : ''].filter(Boolean).join(', ') };
+}
+function wireSearch(id, key) {
+  const inp = $(id), ul = $(id + '-s');
+  let timer = 0, ctrl = null, items = [];
+  if (RT[key]) { inp.value = RT[key].label; inp.classList.add('ok') }
+  inp.addEventListener('input', () => {
+    RT[key] = null; inp.classList.remove('ok'); store.set(key === 'from' ? 'rfrom' : 'rto', null);
+    clearTimeout(timer);
+    const q = inp.value.trim();
+    if (q.length < 3) { ul.hidden = true; return }
+    timer = setTimeout(async () => {
+      try {
+        ctrl?.abort(); ctrl = new AbortController();
+        const near = S.pos ? `&lat=${S.pos[0]}&lon=${S.pos[1]}` : '';
+        const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lang=it&bbox=6.5,35.4,18.6,47.2${near}`, { signal: ctrl.signal });
+        const j = await r.json();
+        items = (j.features || []).map(f => ({ pos: [f.geometry.coordinates[1], f.geometry.coordinates[0]], ...placeLabel(f.properties || {}) }));
+        ul.innerHTML = items.map((it, i) => `<li><button type="button" data-i="${i}">${esc(it.main)}${it.sub ? `<br><small>${esc(it.sub)}</small>` : ''}</button></li>`).join('');
+        ul.hidden = !items.length;
+      } catch (e) { if (e.name !== 'AbortError') status('Ricerca indirizzi non disponibile al momento.', true) }
+    }, 350);
+  });
+  ul.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const it = items[+b.dataset.i];
+    RT[key] = { pos: it.pos, label: it.main };
+    store.set(key === 'from' ? 'rfrom' : 'rto', RT[key]);
+    inp.value = it.main; inp.classList.add('ok'); ul.hidden = true;
+  });
+  inp.addEventListener('blur', () => setTimeout(() => ul.hidden = true, 200));
+}
+
+// Proiezione locale in km e distanza punto-segmento
+function proj(lat0) { const kx = 111.32 * Math.cos(lat0 * Math.PI / 180), ky = 110.57; return (lat, lng) => [lng * kx, lat * ky] }
+function prepRoute(coords) {           // coords: [[lat,lng],...]
+  const lat0 = coords.reduce((t, c) => t + c[0], 0) / coords.length, P = proj(lat0);
+  const pts = coords.map(c => P(c[0], c[1])), cum = [0];
+  for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + dist(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1]));
+  return { coords, pts, cum, P };
+}
+// indice a griglia dei segmenti (celle di ~5 km)
+function segIndex(R, pad) {
+  const C = 5, g = new Map();
+  for (let i = 0; i < R.pts.length - 1; i++) {
+    const [x1, y1] = R.pts[i], [x2, y2] = R.pts[i + 1];
+    for (let cx = Math.floor((Math.min(x1, x2) - pad) / C); cx <= Math.floor((Math.max(x1, x2) + pad) / C); cx++)
+      for (let cy = Math.floor((Math.min(y1, y2) - pad) / C); cy <= Math.floor((Math.max(y1, y2) + pad) / C); cy++) {
+        const k = cx + ':' + cy; let a = g.get(k); if (!a) g.set(k, a = []); a.push(i);
+      }
+  }
+  return (x, y) => g.get(Math.floor(x / C) + ':' + Math.floor(y / C)) || [];
+}
+function nearestOnRoute(R, lookup, lat, lng) {
+  const [x, y] = R.P(lat, lng); let best = null;
+  for (const i of lookup(x, y)) {
+    const [x1, y1] = R.pts[i], [x2, y2] = R.pts[i + 1], dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy;
+    const t = L2 ? Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / L2)) : 0;
+    const d = Math.hypot(x - x1 - t * dx, y - y1 - t * dy);
+    if (!best || d < best.d) best = { d, along: R.cum[i] + t * (R.cum[i + 1] - R.cum[i]) };
+  }
+  return best;
+}
+
+async function fetchRoute(a, b) {
+  const r = await fetch(`${OSRM}${ll(a)};${ll(b)}?overview=full&geometries=geojson`);
+  const j = await r.json();
+  if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || j.code || 'percorso');
+  const rt = j.routes[0];
+  return { dist: rt.distance / 1000, dur: rt.duration, coords: rt.geometry.coordinates.map(c => [c[1], c[0]]) };
+}
+async function exactDetour(a, b, s) {
+  const k = RT.key + '|' + s[0];
+  if (RT.detours.has(k)) return RT.detours.get(k);
+  const r = await fetch(`${OSRM}${ll(a)};${s[7].toFixed(5)},${s[6].toFixed(5)};${ll(b)}?overview=false`);
+  const j = await r.json();
+  if (j.code !== 'Ok') throw new Error(j.code);
+  const v = { km: Math.max(0, j.routes[0].distance / 1000 - RT.route.dist), sec: Math.max(0, j.routes[0].duration - RT.route.dur) };
+  RT.detours.set(k, v);
+  return v;
+}
+
+async function planRoute() {
+  if (!RT.to) { status('Scegli la destinazione dai suggerimenti.', true); $('to').focus(); return }
+  let from = RT.from?.pos;
+  if (!from) {
+    status('Rilevo la tua posizione di partenza…');
+    try { from = await herePos() } catch { status('Posizione non disponibile: scrivi un indirizzo di partenza.', true); return }
+  }
+  status('Calcolo il percorso…');
+  try {
+    const rt = await fetchRoute(from, RT.to.pos);
+    RT.route = { ...rt, from, to: RT.to.pos, fromIsMe: !RT.from, prep: prepRoute(rt.coords) };
+    RT.key = ll(from) + ';' + ll(RT.to.pos);
+  } catch (e) { status('Non riesco a calcolare il percorso in questo momento. Riprova tra poco.', true); return }
+  render();
+}
+
+async function renderRoute(seq) {
+  const F = FUEL[S.fuel];
+  if (!RT.route) {
+    ensureMap() && map.setView([42.5, 12.5], 5.5);
+    emptyBoard('', 'Imposta la destinazione (e la partenza, se non è dove sei ora) e premi “Trova sul percorso”. Ti mostro dove conviene fermarti, comprese le piccole deviazioni.');
+    $('list').hidden = true; status(''); return;
+  }
+  const R = RT.route.prep, maxDev = +S.maxdev, L = +S.liters || 40, cons = +S.cons || 6;
+  const corridor = maxDev / 2.4;          // distanza in linea d'aria compatibile con la deviazione massima
+  status('Cerco i distributori lungo il percorso…');
+  // riquadri da caricare: quelli toccati dal percorso, con margine
+  const keys = new Set(), step = Math.max(1, Math.floor(R.coords.length / 400));
+  for (let i = 0; i < R.coords.length; i += step) {
+    const [la, ln] = R.coords[i], dla = corridor / 111 + .02, dln = corridor / 80 + .02;
+    for (const a of [Math.floor(la - dla), Math.floor(la + dla)]) for (const b of [Math.floor(ln - dln), Math.floor(ln + dln)]) keys.add(a + '_' + b);
+  }
+  const tiles = [];
+  await Promise.all([...keys].filter(k => !meta || meta.tiles.includes(k)).map(async k => {
+    if (!tileCache.has(k)) tileCache.set(k, Promise.all([
+      getJSON('data/tiles/' + k + '.json').catch(() => null),
+      getJSON('data/storico/' + k + '.json').catch(() => null),
+    ]).then(([t, h]) => t && Object.assign(t, { h })));
+    const t = await tileCache.get(k); if (t) tiles.push(t);
+  }));
+  if (seq !== renderSeq) return;
+  const lookup = segIndex(R, corridor);
+  let rows = [];
+  for (const t of tiles) {
+    const names = t.f.map(n => n.toLowerCase().trim());
+    for (const s of t.s) {
+      const nr = nearestOnRoute(R, lookup, s[6], s[7]);
+      if (!nr || nr.d > corridor) continue;
+      const best = bestFuel(t, names, s, F); if (!best) continue;
+      const estKm = nr.d < 0.15 ? 0 : nr.d * 2.4;
+      rows.push({ s, d: nr.d, along: nr.along, ...best, dev: { km: estKm, sec: estKm / 50 * 3600 }, exact: false,
+        h: t.h && t.h.s[s[0]] && t.h.s[s[0]][HKEY[S.fuel]], days: t.h && t.h.giorni });
+    }
+  }
+  const costOf = r => r.p * L + r.dev.km * cons / 100 * r.p;
+  for (const r of rows) r.cost = costOf(r);
+  rows.sort((a, b) => a.cost - b.cost);
+  // deviazione vera sul percorso stradale per i 6 più convenienti
+  const top = rows.slice(0, 6);   // server OSRM dimostrativo: max 1 richiesta al secondo
+  for (let i = 0; i < top.length; i++) {
+    if (seq !== renderSeq) return;
+    status(`Verifico le deviazioni sul percorso vero (${i + 1}/${top.length})…`);
+    try {
+      const k = RT.key + '|' + top[i].s[0], cached = RT.detours.has(k);
+      top[i].dev = await exactDetour(RT.route.from, RT.route.to, top[i].s); top[i].exact = true; top[i].cost = costOf(top[i]);
+      if (!cached) await sleep(1000);
+    } catch { break }
+  }
+  if (seq !== renderSeq) return;
+  rows = rows.filter(r => !r.exact || r.dev.km <= maxDev + 0.3);
+  const newer = (a, b) => (b.dt || '').localeCompare(a.dt || '');
+  const cmp = { cost: (a, b) => a.cost - b.cost || newer(a, b), price: (a, b) => a.p - b.p || newer(a, b) || a.cost - b.cost, date: (a, b) => newer(a, b) || a.cost - b.cost, along: (a, b) => a.along - b.along };
+  rows.sort(cmp.cost);
+  const tot = `${km(RT.route.dist)}, ${mins(RT.route.dur)}`;
+  if (!rows.length) {
+    $('list').innerHTML = ''; $('list').hidden = true;
+    emptyBoard('', `Nessun distributore con ${esc(F.label)} entro una deviazione di ${maxDev} km sul percorso (${esc(tot)}). Prova ad aumentare la deviazione.`);
+    drawRoute([], null); status(''); return;
+  }
+  const best = rows[0];
+  const onRoute = rows.filter(r => r.dev.km < 0.5);
+  const avg = rows.reduce((t, r) => t + r.p, 0) / rows.length;
+  const firstOn = onRoute.length ? onRoute.reduce((m, r) => r.along < m.along ? r : m) : null;
+  const saveAvg = avg * L - best.cost;
+  const devTxt = r => r.dev.km < 0.3 ? 'sul percorso' : `+${km(r.dev.km)} · +${mins(r.dev.sec)}${r.exact ? '' : ' (stima)'}`;
+  $('board').innerHTML = `<section class="box board">
+    <div class="best-p"><div class="lbl">Dove conviene fermarsi · ${esc(F.label)}, ${L} litri</div>
+      <div class="big num">${eur(best.p)}<small>€/l</small></div>
+      <div class="who">${esc(best.s[2] || best.s[1])} <span>· ${esc(best.s[4] || best.s[1])} · al km ${Math.round(best.along)} · ${esc(devTxt(best))}</span></div>
+      <a class="btn pri" href="${navWith(best.s, RT.route.fromIsMe ? null : RT.route.from, RT.route.to)}" target="_blank" rel="noopener">Naviga con questa sosta</a></div>
+    <dl class="stats">
+      <div><dt>Percorso</dt><dd class="num">${esc(tot)}<small>verso ${esc(RT.to.label)}</small></dd></div>
+      <div><dt>Costo della sosta</dt><dd class="num">${best.cost.toFixed(2).replace('.', ',')} €<small>${L} l${best.dev.km >= 0.3 ? ' + carburante della deviazione' : ''}</small></dd></div>
+      ${saveAvg >= 0.5 ? `<div class="save"><dt>Rispetto alla media sul percorso</dt><dd class="num">−${saveAvg.toFixed(2).replace('.', ',')} €<small>media ${eur(avg)} €/l su ${rows.length} distributori</small></dd></div>` : ''}
+      ${firstOn && firstOn !== best ? `<div><dt>Primo sul percorso, senza deviare</dt><dd class="num">${eur(firstOn.p)} €<small>${esc(firstOn.s[2] || firstOn.s[1])} · km ${Math.round(firstOn.along)}</small></dd></div>` : ''}
+    </dl></section>`;
+  rows.sort(cmp[S.sort] || cmp.cost);
+  drawRoute(rows, best);
+  $('list').innerHTML = rows.slice(0, 80).map(r => {
+    const s = r.s;
+    return `<li class="st${r === best ? ' best' : ''}">
+      <h3>${esc(s[2] || 'Distributore')} <span>· ${esc(s[1])}</span></h3>
+      <div class="price num">${eur(r.p)}<small>€</small><span>${r.self ? 'self' : 'servito'}${!FUEL[S.fuel].base(r.name.toLowerCase()) ? ' · ' + esc(r.name) : ''}</span></div>
+      <div class="addr">${s[3] ? esc(s[3]) + ', ' + esc(s[4]) + ' (' + esc(s[5]) + ')' : 'Indirizzo non disponibile'}</div>
+      <div class="cost">sosta <b class="num">${r.cost.toFixed(2).replace('.', ',')} €</b></div>
+      <div class="meta"><span class="num">km ${Math.round(r.along)}</span><span class="dev${r.exact ? '' : ' est'}">${esc(devTxt(r))}</span><span>prezzo del ${esc(fmtDate(r.dt))}</span>${s[8] ? '<span>autostradale</span>' : ''}</div>
+      ${spark(r.h, r.days)}
+      <div class="acts"><button class="onmap" data-id="${esc(s[0])}">Mappa</button><a href="${navWith(s, RT.route.fromIsMe ? null : RT.route.from, RT.route.to)}" target="_blank" rel="noopener">Naviga con sosta</a></div>
+    </li>`;
+  }).join('');
+  $('list').hidden = false;
+  status(`${rows.length} distributori lungo il percorso con deviazione fino a ${maxDev} km${rows.length > 80 ? ', mostro i primi 80' : ''}.`);
+}
+
+function drawRoute(rows, best) {
+  if (!ensureMap()) return;
+  const line = L.polyline(RT.route.coords, { color: '#1c6dd0', weight: 5, opacity: .75 }).addTo(layer);
+  const dot = (p, t) => L.marker(p, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }), title: t, zIndexOffset: -100 }).addTo(layer);
+  dot(RT.route.from, 'Partenza'); dot(RT.route.to, 'Arrivo');
+  const cs = rows.map(r => r.cost).sort((a, b) => a - b);
+  const lo = cs[Math.floor(cs.length / 3)], hi = cs[Math.floor(cs.length * 2 / 3)];
+  for (const r of rows.slice(0, 150)) {
+    const s = r.s, cls = r === best ? 'best' : r.cost <= lo ? 'lo' : r.cost >= hi ? 'hi' : '';
+    const m = L.marker([s[6], s[7]], {
+      icon: L.divIcon({ className: '', html: `<div class="pin ${cls}">${eur(r.p)}</div>`, iconSize: [0, 0], iconAnchor: [0, 0] }),
+      zIndexOffset: r === best ? 1000 : cls === 'lo' ? 500 : 0, title: (s[2] || '') + ' ' + eur(r.p),
+    }).bindPopup(`<b>${esc(s[2] || 'Distributore')}</b> · ${esc(s[1])}<br>${eur(r.p)} €/l ${r.self ? 'self' : 'servito'} · km ${Math.round(r.along)}<br>deviazione ${r.dev.km < 0.3 ? 'nessuna' : '+' + esc(km(r.dev.km)) + (r.exact ? '' : ' (stima)')} · sosta ${r.cost.toFixed(2).replace('.', ',')} €<br><small>prezzo del ${esc(fmtDate(r.dt))}</small><br><a href="${navWith(s, RT.route.fromIsMe ? null : RT.route.from, RT.route.to)}" target="_blank" rel="noopener">Naviga con questa sosta</a>`);
+    m.addTo(layer); markers.set(String(s[0]), m);
+  }
+  map.invalidateSize();
+  map.fitBounds(line.getBounds(), { padding: [16, 16] });
+}
+
 function locate() {
   if (!navigator.geolocation) { status('Il browser non supporta la geolocalizzazione: cerca un comune.', true); return }
   status('Rilevo la tua posizione…');
   navigator.geolocation.getCurrentPosition(p => {
-    S.pos = [p.coords.latitude, p.coords.longitude]; S.place = ''; store.set('asked', true); render();
+    S.pos = [p.coords.latitude, p.coords.longitude]; S.place = ''; store.set('asked', true); if (S.view === 'near') render();
   }, e => {
     status(e.code === 1 ? 'Permesso di posizione negato. Puoi cercare un comune qui sopra.' : 'Posizione non disponibile. Riprova o cerca un comune.', true);
   }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 120000 });
@@ -376,6 +690,11 @@ async function loadComuni() {
 }
 
 $('gps').addEventListener('click', locate);
+wireSearch('from', 'from'); wireSearch('to', 'to');
+$('view').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.v !== S.view) { S.view = b.dataset.v; S.sort = S.view === 'route' ? 'cost' : 'price'; render() } });
+$('route').addEventListener('submit', e => { e.preventDefault(); planRoute() });
+$('maxdev').addEventListener('change', e => { S.maxdev = e.target.value; render() });
+for (const id of ['liters', 'cons']) $(id).addEventListener('change', e => { const v = parseFloat(String(e.target.value).replace(',', '.')); if (v > 0) { S[id] = v; render() } });
 $('list').addEventListener('click', e => {
   const b = e.target.closest('.onmap'); if (!b || !map) return;
   const m = markers.get(b.dataset.id); if (!m) { status('Questo distributore è fuori dai 150 mostrati sulla mappa.'); return }
