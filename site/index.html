@@ -313,7 +313,7 @@ footer a{color:var(--mute);text-underline-offset:3px}
       <div class="fld f-rad"><span class="lbl">Raggio</span>
         <div class="sel"><select id="radius" aria-label="Raggio"><option value="3">Entro 3 km</option><option value="5">Entro 5 km</option><option value="10">Entro 10 km</option><option value="20">Entro 20 km</option></select><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
       <div class="fld f-sort"><span class="lbl">Ordine</span>
-        <div class="sel"><select id="sort" aria-label="Ordina"><option value="price">Per prezzo</option><option value="dist">Per distanza</option></select><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
+        <div class="sel"><select id="sort" aria-label="Ordina"><option value="price">Per prezzo, poi data</option><option value="date">Per data, poi prezzo</option><option value="dist">Per distanza</option></select><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
       <div class="fld f-prem"><span class="lbl">Carburanti speciali</span>
         <label class="tog">Includi premium<input type="checkbox" id="prem"><span class="sw" aria-hidden="true"></span></label></div>
     </div></div>
@@ -479,7 +479,11 @@ async function render() {
       if (best) rows.push({ s, d, ...best });
     }
   }
-  rows.sort(S.sort === 'dist' ? (a, b) => a.d - b.d : (a, b) => a.p - b.p || a.d - b.d);
+  // a parità di prezzo vince il prezzo comunicato più di recente (dt è "AAAA-MM-GG HH:MM")
+  const newer = (a, b) => (b.dt || '').localeCompare(a.dt || '');
+  const cmp = { dist: (a, b) => a.d - b.d, price: (a, b) => a.p - b.p || newer(a, b) || a.d - b.d, date: (a, b) => newer(a, b) || a.p - b.p || a.d - b.d };
+  if (!cmp[S.sort]) S.sort = 'price';
+  rows.sort(cmp[S.sort]);
   const where = S.place ? ` da ${S.place}` : '';
   if (!rows.length) {
     $('list').innerHTML = '';
