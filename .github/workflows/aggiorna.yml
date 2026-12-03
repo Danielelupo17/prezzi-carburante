@@ -1,0 +1,25 @@
+# Facoltativo: solo se un giorno metti la cartella su GitHub.
+# Ogni mattina scarica i CSV del MIMIT e pubblica l'app su GitHub Pages.
+name: Aggiorna prezzi
+on:
+  schedule:
+    - cron: "30 7 * * *"   # 08:30 ora italiana (inverno)
+    - cron: "30 10 * * *"  # secondo tentativo, se il Ministero pubblica tardi
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python3 scripts/build.py
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - uses: actions/deploy-pages@v4

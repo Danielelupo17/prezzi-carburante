@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14171b">
+<title>Carburante vicino a me</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: utile e asciutto, come il cartello prezzi di un distributore.
+   IDEA: il totem prezzi a bordo strada, cifre grandi su fondo scuro.
+   PICTURE: il prezzo diesel piu' basso vicino a te, enorme, in alto.
+   COLOUR and TYPE: asfalto #14171b, giallo pompa diesel #f5b700, verde benzina #2f9e44; Barlow Condensed per le cifre.
+   LAYOUT: una colonna da telefono; totem in alto, filtri, poi elenco. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f1,#0f1114);--card:light-dark(#fff,#1a1e23);--ink:light-dark(#15181c,#eceee9);--mute:light-dark(#5d636b,#9aa1a9);--line:light-dark(#dcdcd6,#2a3037);--acc:#f5b700;--acc-ink:#1a1400;--green:#2f9e44;--warn:light-dark(#b45309,#f59e0b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:720px;margin:0 auto;padding:0 max(4vw,14px)}
+.num{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+header.totem{background:#14171b;color:#f1f1ec;padding:18px 0 22px}
+header h1{font:700 26px/1.05 "Barlow Condensed",sans-serif;margin:0 0 4px}
+.src{color:#b8bec5;font-size:14px;margin:0}
+.src b{color:#fff;font-weight:600}
+.board{margin-top:16px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;align-items:stretch}
+.panel{background:#000;border:2px solid #2b3138;border-radius:10px;padding:12px 14px}
+.panel .lbl{font-size:13px;color:#b8bec5}
+.big{font-size:clamp(52px,15vw,84px);line-height:1;color:var(--acc)}
+.big small{font-size:.4em;color:#b8bec5;margin-left:4px}
+.panel .who{font-size:15px;color:#e6e6e0;margin-top:4px}
+.mid{font-size:clamp(30px,8vw,40px);line-height:1.05;color:#f1f1ec}
+.save{color:#7ee08a;font-size:14px;margin-top:6px}
+.empty-board{color:#b8bec5;font-size:15px}
+.ctl{padding:16px 0 6px;display:grid;gap:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button,.btn{font:600 16px Barlow,sans-serif;min-height:44px;padding:8px 14px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.seg.benz button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+select,input[type=search]{font:16px Barlow,sans-serif;min-height:44px;padding:8px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink)}
+input[type=search]{flex:1 1 200px}
+label.chk{display:flex;gap:8px;align-items:center;min-height:44px}
+label.chk input{width:20px;height:20px;accent-color:var(--acc)}
+.status{font-size:15px;color:var(--mute);margin:6px 0 10px}
+.status.err{color:var(--warn)}
+ol.list{list-style:none;margin:0 0 28px;padding:0;display:grid;gap:10px}
+.st{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
+.st.best{border:2px solid var(--acc)}
+.st h3{margin:0;font-size:17px;line-height:1.25}
+.st .addr{color:var(--mute);font-size:14px}
+.st .price{grid-row:1/3;grid-column:2;text-align:right;font-size:34px;line-height:1}
+.st .price span{display:block;font:500 13px Barlow,sans-serif;color:var(--mute)}
+.meta{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--mute);align-items:center}
+.meta .old{color:var(--warn)}
+.meta a{color:var(--ink);font-weight:600;margin-left:auto;padding:10px 0}
+.others{grid-column:1/-1;font-size:14px;color:var(--mute)}
+footer{color:var(--mute);font-size:14px;padding:4px 0 32px}
+footer a{color:inherit}
+@media(max-width:420px){.board{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:no-preference){.st{animation:in .25s ease-out both}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
+</style>
+</head>
+<body>
+<header class="totem"><div class="wrap">
+  <h1>Prezzi carburante vicino a te</h1>
+  <p class="src" id="src">Dati ufficiali del Ministero delle Imprese e del Made in Italy. Caricamento…</p>
+  <div class="board" id="board"><div class="panel empty-board">Premi “Usa la mia posizione” per vedere i distributori intorno a te.</div></div>
+</div></header>
+
+<main class="wrap">
+  <div class="ctl">
+    <div class="row">
+      <button class="btn pri" id="gps">Usa la mia posizione</button>
+      <input type="search" id="q" list="comuni" placeholder="oppure cerca un comune" autocomplete="off" aria-label="Cerca un comune">
+      <datalist id="comuni"></datalist>
+    </div>
+    <div class="seg" id="fuel" role="group" aria-label="Carburante">
+      <button data-v="diesel">Diesel</button><button data-v="benzina">Benzina</button><button data-v="gpl">GPL</button><button data-v="metano">Metano</button>
+    </div>
+    <div class="row">
+      <div class="seg" id="mode" role="group" aria-label="Modalità">
+        <button data-v="self">Self</button><button data-v="serv">Servito</button><button data-v="any">Entrambi</button>
+      </div>
+    </div>
+    <div class="row">
+      <select id="radius" aria-label="Raggio"><option value="3">Entro 3 km</option><option value="5">Entro 5 km</option><option value="10">Entro 10 km</option><option value="20">Entro 20 km</option></select>
+      <select id="sort" aria-label="Ordina"><option value="price">Ordina per prezzo</option><option value="dist">Ordina per distanza</option></select>
+      <label class="chk"><input type="checkbox" id="prem"> Includi premium</label>
+    </div>
+  </div>
+  <p class="status" id="status" aria-live="polite"></p>
+  <ol class="list" id="list"></ol>
+  <footer>
+    Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> (licenza IODL 2.0). Il Ministero pubblica ogni giorno i prezzi in vigore alle 8:00; ogni distributore mostra anche quando il gestore ha comunicato il prezzo l'ultima volta. Per i prezzi in tempo reale vedi <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.
+  </footer>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur = p => p.toFixed(3).replace('.', ',');
+const km = d => d < 1 ? Math.round(d * 1000) + ' m' : d.toFixed(1).replace('.', ',') + ' km';
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('pc_' + k)) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem('pc_' + k, JSON.stringify(v)) } catch {} } };
+
+const S = { fuel: store.get('fuel', 'diesel'), mode: store.get('mode', 'self'), radius: store.get('radius', '5'), sort: store.get('sort', 'price'), prem: store.get('prem', false), pos: null, place: '' };
+let meta = null, comuni = null;
+const tileCache = new Map();
+
+// Classificazione dei nomi carburante del MIMIT
+const FUEL = {
+  diesel:  { base: n => n === 'gasolio', prem: n => /gasolio|diesel|hvo/.test(n) && !/riscald|agricol|artico|marin/.test(n), label: 'Diesel' },
+  benzina: { base: n => n === 'benzina', prem: n => /benzina|super|perform|plus|100/.test(n) && !/gasolio|diesel|gpl|metano/.test(n), label: 'Benzina' },
+  gpl:     { base: n => n === 'gpl', prem: n => n.includes('gpl'), label: 'GPL' },
+  metano:  { base: n => n === 'metano', prem: n => /metano|l-gnc|gnc/.test(n), label: 'Metano' },
+};
+
+function setSeg(id, val) { for (const b of $(id).querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.v === val) }
+function status(t, err) { $('status').textContent = t; $('status').className = 'status' + (err ? ' err' : '') }
+function fmtDate(iso) { if (!iso) return ''; const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?/.exec(iso); return m ? `${m[3]}/${m[2]}/${m[1]}${m[4] ? ' ' + m[4] : ''}` : iso }
+function dayDiff(a, b) { const p = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s); return m ? Date.UTC(+m[1], m[2] - 1, +m[3]) : NaN }; return Math.round((p(b) - p(a)) / 864e5) }
+
+function dist(a, b, c, d) {
+  const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(x));
+}
+
+async function getJSON(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status + ' ' + url); return r.json() }
+
+async function loadMeta() {
+  try {
+    meta = await getJSON('data/meta.json');
+    const gen = new Date(meta.generato);
+    $('src').innerHTML = `Dati ufficiali MIMIT · estrazione del <b>${esc(fmtDate(meta.estrazione))}</b> (prezzi in vigore alle 8:00) · scaricati il ${esc(gen.toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }))}`;
+  } catch (e) {
+    $('src').textContent = 'Dati non trovati: esegui prima scripts/build.py (vedi LEGGIMI).';
+    status('Impossibile leggere data/meta.json.', true);
+  }
+}
+
+async function tilesFor(lat, lng, rkm) {
+  const dLat = rkm / 111, dLng = rkm / (111 * Math.cos(lat * Math.PI / 180));
+  const keys = [];
+  for (let a = Math.floor(lat - dLat); a <= Math.floor(lat + dLat); a++)
+    for (let b = Math.floor(lng - dLng); b <= Math.floor(lng + dLng); b++) {
+      const k = a + '_' + b; if (!meta || meta.tiles.includes(k)) keys.push(k);
+    }
+  const out = [];
+  await Promise.all(keys.map(async k => {
+    if (!tileCache.has(k)) tileCache.set(k, getJSON('data/tiles/' + k + '.json').catch(() => null));
+    const t = await tileCache.get(k); if (t) out.push(t);
+  }));
+  return out;
+}
+
+async function render() {
+  for (const k of ['fuel', 'mode', 'radius', 'sort', 'prem']) store.set(k, S[k]);
+  setSeg('fuel', S.fuel); setSeg('mode', S.mode);
+  $('fuel').classList.toggle('benz', S.fuel === 'benzina');
+  $('radius').value = S.radius; $('sort').value = S.sort; $('prem').checked = S.prem;
+  if (!S.pos || !meta) return;
+  const [lat, lng] = S.pos, R = +S.radius, F = FUEL[S.fuel];
+  status('Cerco i distributori…');
+  const tiles = await tilesFor(lat, lng, R);
+  const rows = [];
+  for (const t of tiles) {
+    const names = t.f.map(n => n.toLowerCase().trim());
+    for (const s of t.s) {
+      const d = dist(lat, lng, s[6], s[7]); if (d > R) continue;
+      let best = null; const extra = [];
+      for (const [fi, p, self, dt] of s[9]) {
+        const n = names[fi];
+        if (S.mode === 'self' && !self) continue;
+        if (S.mode === 'serv' && self) continue;
+        const isBase = F.base(n);
+        if (!isBase && !(S.prem && F.prem(n))) { continue }
+        if (!best || p < best.p) best = { p, self, dt, name: t.f[fi] };
+      }
+      // prezzo base dell'altro tipo, come informazione
+      for (const [fi, p, self] of s[9]) if (F.base(names[fi]) && best && self !== best.self && S.mode === 'any') extra.push(p);
+      if (best) rows.push({ s, d, ...best });
+    }
+  }
+  rows.sort(S.sort === 'dist' ? (a, b) => a.d - b.d : (a, b) => a.p - b.p || a.d - b.d);
+  const where = S.place ? ` da ${S.place}` : '';
+  if (!rows.length) {
+    $('list').innerHTML = '';
+    $('board').innerHTML = `<div class="panel empty-board">Nessun distributore con ${esc(F.label)} ${S.mode === 'self' ? 'self ' : S.mode === 'serv' ? 'servito ' : ''}entro ${R} km${esc(where)}. Prova ad allargare il raggio.</div>`;
+    status('');
+    return;
+  }
+  const cheap = rows.reduce((m, r) => r.p < m.p ? r : m, rows[0]);
+  const near = rows.reduce((m, r) => r.d < m.d ? r : m, rows[0]);
+  const avg = rows.reduce((t, r) => t + r.p, 0) / rows.length;
+  const save = (avg - cheap.p) * 50;
+  $('board').innerHTML = `
+    <div class="panel"><div class="lbl">Prezzo più basso · ${esc(F.label)} entro ${R} km</div>
+      <div class="big num">${eur(cheap.p)}<small>€/l</small></div>
+      <div class="who">${esc(cheap.s[2] || cheap.s[1])} · ${esc(km(cheap.d))}</div></div>
+    <div class="panel"><div class="lbl">Media su ${rows.length} distributori</div>
+      <div class="mid num">${eur(avg)} €</div>
+      <div class="lbl" style="margin-top:8px">Il più vicino</div><div class="mid num" style="font-size:26px">${eur(near.p)} € · ${esc(km(near.d))}</div>
+      ${save >= 0.5 ? `<div class="save">Un pieno da 50 l al più economico: ${save.toFixed(2).replace('.', ',')} € in meno della media</div>` : ''}</div>`;
+  const estr = meta.estrazione;
+  $('list').innerHTML = rows.slice(0, 80).map(r => {
+    const s = r.s, age = dayDiff(r.dt, estr), old = age > 7;
+    const nav = `https://www.google.com/maps/dir/?api=1&destination=${s[6]},${s[7]}`;
+    return `<li class="st${r === cheap ? ' best' : ''}">
+      <h3>${esc(s[2] || 'Distributore')} · ${esc(s[1])}</h3>
+      <div class="price num">${eur(r.p)}<span>${r.self ? 'self' : 'servito'}${r.name.toLowerCase() !== S.fuel && !FUEL[S.fuel].base(r.name.toLowerCase()) ? ' · ' + esc(r.name) : ''}</span></div>
+      <div class="addr">${esc(s[3])}, ${esc(s[4])} (${esc(s[5])})${s[8] ? ' · autostradale' : ''}</div>
+      <div class="meta"><span class="num" style="font-size:17px;color:var(--ink)">${esc(km(r.d))}</span>
+        <span class="${old ? 'old' : ''}">prezzo comunicato il ${esc(fmtDate(r.dt))}${old ? ` (${age} giorni prima)` : ''}</span>
+        <a href="${nav}" target="_blank" rel="noopener">Portami qui</a></div>
+    </li>`;
+  }).join('');
+  status(`${rows.length} distributori entro ${R} km${where}${rows.length > 80 ? ', mostro i primi 80' : ''}.`);
+}
+
+function locate() {
+  if (!navigator.geolocation) { status('Il browser non supporta la geolocalizzazione: cerca un comune.', true); return }
+  status('Rilevo la tua posizione…');
+  navigator.geolocation.getCurrentPosition(p => {
+    S.pos = [p.coords.latitude, p.coords.longitude]; S.place = ''; store.set('asked', true); render();
+  }, e => {
+    status(e.code === 1 ? 'Permesso di posizione negato. Puoi cercare un comune qui sopra.' : 'Posizione non disponibile. Riprova o cerca un comune.', true);
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 120000 });
+}
+
+async function loadComuni() {
+  if (comuni) return;
+  try { comuni = await getJSON('data/comuni.json') } catch { comuni = [] ; return }
+  $('comuni').innerHTML = comuni.map(c => `<option value="${esc(c[0] + ' (' + c[1] + ')')}">`).join('');
+}
+
+$('gps').addEventListener('click', locate);
+$('q').addEventListener('focus', loadComuni);
+$('q').addEventListener('change', async () => {
+  await loadComuni();
+  const v = $('q').value.trim().toLowerCase(); if (!v) return;
+  const c = comuni.find(c => (c[0] + ' (' + c[1] + ')').toLowerCase() === v) || comuni.find(c => c[0].toLowerCase() === v) || comuni.find(c => c[0].toLowerCase().startsWith(v));
+  if (!c) { status('Comune non trovato.', true); return }
+  S.pos = [c[2], c[3]]; S.place = c[0]; render();
+});
+for (const [id, key] of [['fuel', 'fuel'], ['mode', 'mode']])
+  $(id).addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S[key] = b.dataset.v; render() } });
+$('radius').addEventListener('change', e => { S.radius = e.target.value; render() });
+$('sort').addEventListener('change', e => { S.sort = e.target.value; render() });
+$('prem').addEventListener('change', e => { S.prem = e.target.checked; render() });
+
+loadMeta().then(async () => {
+  render();
+  try {
+    const p = navigator.permissions && await navigator.permissions.query({ name: 'geolocation' });
+    if ((p && p.state === 'granted') || store.get('asked', false)) locate();
+  } catch { if (store.get('asked', false)) locate() }
+});
+}
+</script>
+</body>
+</html>
