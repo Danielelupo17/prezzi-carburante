@@ -2,348 +2,172 @@
 <html lang="it" data-fuel="diesel">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#050505">
-<title>Carburante vicino a me</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151515" media="(prefers-color-scheme: dark)">
+<title>Prezzi carburante vicino a me</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <style>
-/* Direzione: "cruscotto notturno". Nero OLED, un solo bagliore che prende il colore
-   del carburante scelto (giallo diesel, verde benzina, blu GPL, ciano metano).
-   Prezzi enormi in Geist, carte a doppia cornice, movimento a molla. */
+/* Strumento, non vetrina: colori piatti, testo di sistema, cifre allineate.
+   Il colore del carburante compare solo sul filtro scelto e sul prezzo più basso. */
 :root{
-  color-scheme:dark;
-  --bg:#050505;
-  --ink:#f3f3ef;
-  --mute:rgba(243,243,239,.56);
-  --faint:rgba(243,243,239,.34);
-  --hair:rgba(255,255,255,.08);
-  --hair2:rgba(255,255,255,.14);
-  --shell:rgba(255,255,255,.035);
-  --core:#0c0c0d;
-  --core2:#121214;
-  --acc:#f5b700;--acc-ink:#1a1400;--acc-rgb:245,183,0;
-  --warn:#f59e0b;
-  --spring:cubic-bezier(.32,.72,0,1);
-  --r:1.75rem;
-  --pad:clamp(16px,4vw,40px);
+  color-scheme:light dark;
+  --bg:light-dark(#f6f5f1,#151515);
+  --card:light-dark(#fff,#1e1e1e);
+  --ink:light-dark(#1b1b1b,#ececea);
+  --mute:light-dark(#62605a,#a3a19b);
+  --line:light-dark(#e2dfd7,#2e2e2e);
+  --acc:#b07d00;--acc-bg:#f5b700;--acc-ink:#1a1400;
+  --up:light-dark(#b3261e,#ff8a7a);--dn:light-dark(#1e7a3c,#7ee2a0);
+  --warn:light-dark(#a35200,#f0a040);
 }
-:root[data-fuel=benzina]{--acc:#3ecf6a;--acc-ink:#03210c;--acc-rgb:62,207,106}
-:root[data-fuel=gpl]{--acc:#5aa9ff;--acc-ink:#04172e;--acc-rgb:90,169,255}
-:root[data-fuel=metano]{--acc:#4fd6d0;--acc-ink:#032523;--acc-rgb:79,214,208}
-
+:root[data-fuel=benzina]{--acc:#1e7a3c;--acc-bg:#2f9e44;--acc-ink:#fff}
+:root[data-fuel=gpl]{--acc:#1f5fa8;--acc-bg:#2b6fc0;--acc-ink:#fff}
+:root[data-fuel=metano]{--acc:#0f6e6a;--acc-bg:#16807a;--acc-ink:#fff}
+@media(prefers-color-scheme:dark){:root{--acc:var(--acc-bg)}}
 *{box-sizing:border-box;min-width:0}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased;min-height:100dvh}
-::selection{background:rgba(var(--acc-rgb),.35)}
-.num{font-family:Geist,system-ui,sans-serif;font-variant-numeric:tabular-nums;font-feature-settings:"tnum","ss01";white-space:nowrap;letter-spacing:-.04em}
-.mono{font-family:"Geist Mono",ui-monospace,monospace;letter-spacing:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1120px;margin:0 auto;padding:0 16px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+a{color:inherit}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc-bg);outline-offset:2px}
 
-/* Atmosfera: bagliori fissi e grana, mai sul contenuto che scorre */
-.atmo{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
-.atmo i{position:absolute;border-radius:50%;filter:blur(90px);opacity:.5;transition:background 1.2s var(--spring)}
-.atmo i:nth-child(1){width:60vmax;height:60vmax;left:-18vmax;top:-30vmax;background:radial-gradient(closest-side,rgba(var(--acc-rgb),.38),transparent)}
-.atmo i:nth-child(2){width:46vmax;height:46vmax;right:-20vmax;top:30vh;background:radial-gradient(closest-side,rgba(var(--acc-rgb),.14),transparent)}
-.grain{position:fixed;inset:0;pointer-events:none;z-index:60;opacity:.035;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
-.page{position:relative;z-index:1}
-section,.map,#board{scroll-margin-top:96px}
-.wrap{max-width:1240px;margin:0 auto;padding:0 var(--pad)}
+header{padding:20px 0 8px}
+h1{font-size:22px;line-height:1.2;margin:0 0 4px}
+.src{color:var(--mute);font-size:14px;margin:0}
+.src b{color:var(--ink);font-weight:600}
 
-/* Isola di navigazione flottante */
-.island{position:fixed;z-index:40;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px 6px 6px 16px;border-radius:999px;background:rgba(18,18,20,.62);backdrop-filter:blur(24px) saturate(1.4);-webkit-backdrop-filter:blur(24px) saturate(1.4);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px var(--hair),0 20px 40px -20px rgba(0,0,0,.6);width:max-content;max-width:calc(100vw - 24px)}
-.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px;letter-spacing:-.01em;white-space:nowrap}
-.brand svg{width:18px;height:18px;color:var(--acc);transition:color .8s var(--spring)}
-.live{display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.05);font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.live .dot{width:6px;height:6px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 0 rgba(var(--acc-rgb),.6);flex:none}
-@media(prefers-reduced-motion:no-preference){.live .dot{animation:pulse 2.4s var(--spring) infinite}}
-@keyframes pulse{70%{box-shadow:0 0 0 7px rgba(var(--acc-rgb),0)}100%{box-shadow:0 0 0 0 rgba(var(--acc-rgb),0)}}
-.burger{position:relative;width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.07);cursor:pointer;flex:none;transition:transform .5s var(--spring),background .5s var(--spring)}
-.burger:hover{background:rgba(255,255,255,.12)}
-.burger:active{transform:scale(.94)}
-.burger i{position:absolute;left:13px;width:14px;height:1.25px;background:var(--ink);border-radius:2px;transition:transform .6s var(--spring)}
-.burger i:nth-child(1){top:16.5px}.burger i:nth-child(2){top:22px}
-.burger[aria-expanded=true] i:nth-child(1){transform:translateY(2.75px) rotate(45deg)}
-.burger[aria-expanded=true] i:nth-child(2){transform:translateY(-2.75px) rotate(-45deg)}
-@media(max-width:520px){.live .txt-long{display:none}}
+.find{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.btn{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+input[type=search]{flex:1 1 220px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--card)}
 
-/* Overlay informazioni */
-.sheet{position:fixed;inset:0;z-index:30;background:rgba(5,5,5,.82);backdrop-filter:blur(40px);-webkit-backdrop-filter:blur(40px);opacity:0;visibility:hidden;transition:opacity .7s var(--spring),visibility 0s linear .7s;overflow-y:auto}
-.sheet.open{opacity:1;visibility:visible;transition:opacity .7s var(--spring),visibility 0s}
-.sheet .wrap{padding-top:120px;padding-bottom:64px;max-width:820px}
-.sheet .st-i{opacity:0;transform:translateY(40px);transition:opacity .8s var(--spring),transform .8s var(--spring)}
-.sheet.open .st-i{opacity:1;transform:none}
-.sheet.open .st-i:nth-child(2){transition-delay:.06s}.sheet.open .st-i:nth-child(3){transition-delay:.12s}.sheet.open .st-i:nth-child(4){transition-delay:.18s}.sheet.open .st-i:nth-child(5){transition-delay:.24s}
-.sheet h2{font-size:clamp(36px,7vw,72px);line-height:.98;letter-spacing:-.045em;font-weight:500;margin:18px 0 32px}
-.sheet p{color:var(--mute);font-size:17px;max-width:60ch;margin:0 0 18px}
-.sheet a{color:var(--ink);text-decoration-color:rgba(var(--acc-rgb),.6);text-underline-offset:4px}
-.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:28px 0}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px}
+.board{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);margin-bottom:16px}
+.best-p{padding:16px;border-right:1px solid var(--line)}
+.lbl{font-size:13px;color:var(--mute)}
+.big{font-size:52px;line-height:1.05;font-weight:700;color:var(--acc);margin:4px 0}
+.big small,.st .price small{font-size:16px;font-weight:400;color:var(--mute);margin-left:4px}
+.who{margin-bottom:12px}
+.who span{color:var(--mute)}
+dl.stats{margin:0;padding:8px 16px;display:grid;align-content:center}
+dl.stats div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+dl.stats div:last-child{border:0}
+dt{color:var(--mute);font-size:14px}
+dd{margin:0;font-weight:600;text-align:right}
+dd small{display:block;font-weight:400;color:var(--mute);font-size:13px}
+.save dd{color:var(--dn)}
+.empty{padding:16px;color:var(--mute);margin-bottom:16px}
 
-/* Tipografia di sezione */
-.eyebrow{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:5px 12px;font-size:10px;line-height:1.4;text-transform:uppercase;letter-spacing:.2em;font-weight:500;color:var(--mute);background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--hair)}
-.eyebrow b{color:var(--acc);font-weight:600;transition:color .8s var(--spring)}
-.hero{padding:clamp(112px,16vw,168px) 0 clamp(40px,6vw,72px)}
-.hero h1{font-size:clamp(44px,8.4vw,112px);line-height:.92;letter-spacing:-.055em;font-weight:500;margin:22px 0 22px;max-width:12ch}
-.hero h1 em{font-style:normal;color:var(--acc);transition:color .8s var(--spring)}
-.src{color:var(--mute);font-size:15px;max-width:58ch;margin:0}
-.src b{color:var(--ink);font-weight:500}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:12px 0 16px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
+.seg button{min-height:40px;padding:0 12px;border:0;border-right:1px solid var(--line);background:none;cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--acc-bg);color:var(--acc-ink);font-weight:600}
+.seg.mode button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+select{min-height:40px;padding:0 8px;border-radius:8px;border:1px solid var(--line);background:var(--card)}
+label.chk{display:flex;gap:8px;align-items:center;min-height:40px}
+label.chk input{width:18px;height:18px;accent-color:var(--acc-bg)}
 
-/* Doppia cornice */
-.shell{background:var(--shell);border-radius:var(--r);padding:6px;box-shadow:inset 0 0 0 1px var(--hair)}
-.core{position:relative;background:linear-gradient(180deg,var(--core2),var(--core));border-radius:calc(var(--r) - 6px);box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 30px 60px -40px rgba(0,0,0,.8);padding:clamp(18px,2.4vw,28px);height:100%}
-
-/* Barra di ricerca */
-.finder{margin-top:36px;max-width:760px}
-.finder .core{display:flex;flex-wrap:wrap;gap:8px;padding:8px;border-radius:999px;align-items:center}
-.finder.shell{border-radius:999px}
-.cta{display:inline-flex;align-items:center;gap:14px;padding:6px 6px 6px 22px;min-height:52px;border-radius:999px;border:0;background:var(--acc);color:var(--acc-ink);font:600 15px Geist,sans-serif;letter-spacing:-.01em;cursor:pointer;text-decoration:none;white-space:nowrap;transition:transform .5s var(--spring),background .8s var(--spring),box-shadow .5s var(--spring);box-shadow:0 10px 30px -12px rgba(var(--acc-rgb),.7),inset 0 1px 0 rgba(255,255,255,.35)}
-.cta:active{transform:scale(.98)}
-.cta .ic{width:40px;height:40px;border-radius:50%;background:rgba(0,0,0,.12);display:grid;place-items:center;transition:transform .6s var(--spring)}
-.cta:hover .ic{transform:translate(3px,-1px) scale(1.06)}
-.cta svg,.ghost svg{width:16px;height:16px}
-.cta.dark{background:rgba(255,255,255,.08);color:var(--ink);box-shadow:inset 0 0 0 1px var(--hair2);min-height:44px;padding-left:16px;font-size:14px}
-.cta.dark .ic{width:32px;height:32px;background:rgba(255,255,255,.08)}
-.searchbox{flex:1 1 220px;display:flex;align-items:center;gap:10px;padding:0 16px;min-height:52px;border-radius:999px;color:var(--mute)}
-.searchbox svg{width:18px;height:18px;flex:none}
-input[type=search]{flex:1;font:400 16px Geist,sans-serif;background:none;border:0;color:var(--ink);min-height:48px;outline:none}
-input[type=search]::placeholder{color:var(--faint)}
-.searchbox:focus-within{background:rgba(255,255,255,.04)}
-
-/* Tabellone: bento asimmetrico */
-.board{margin-top:clamp(28px,4vw,48px);display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px}
-.b-hero{grid-column:span 7}
-.b-side{grid-column:span 5}
-.b-wide{grid-column:1/-1}
-.b-hero .core{display:flex;flex-direction:column;justify-content:space-between;gap:28px;min-height:clamp(300px,30vw,380px);overflow:hidden}
-.b-hero .eyebrow{align-self:flex-start}
-.b-hero .core::after{content:"";position:absolute;right:-20%;bottom:-60%;width:80%;aspect-ratio:1;border-radius:50%;background:radial-gradient(closest-side,rgba(var(--acc-rgb),.22),transparent);pointer-events:none}
-.big{font-size:clamp(76px,13vw,168px);line-height:.82;font-weight:500;color:var(--acc);letter-spacing:-.065em;transition:color .8s var(--spring)}
-.big small{font-size:.2em;color:var(--mute);margin-left:.4em;letter-spacing:0;font-weight:400}
-.who{font-size:17px;font-weight:500;letter-spacing:-.01em}
-.who span{color:var(--mute);font-weight:400}
-.row-end{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px;position:relative;z-index:1}
-.lbl{font-size:12px;color:var(--mute);letter-spacing:.02em}
-.stack{display:grid;gap:12px;grid-template-rows:repeat(var(--n,3),1fr);height:100%}
-.stat .core{display:flex;flex-direction:column;justify-content:space-between;gap:14px}
-.mid{font-size:clamp(34px,4vw,48px);line-height:1;font-weight:500}
-.mid small{font-size:.38em;color:var(--mute);margin-left:4px;letter-spacing:0;font-weight:400}
-.stat .sub{font-size:14px;color:var(--mute)}
-.stat.save .mid{color:var(--acc);transition:color .8s var(--spring)}
-.empty .core{min-height:220px;display:flex;flex-direction:column;justify-content:center;gap:12px}
-.empty p{margin:0;color:var(--mute);font-size:17px;max-width:46ch}
-.empty .t{color:var(--ink);font-size:clamp(22px,3vw,30px);letter-spacing:-.03em;font-weight:500;line-height:1.15}
-.gauge{width:56px;height:56px;color:var(--acc);margin-bottom:6px}
-
-/* Filtri */
-.filters{padding-top:clamp(40px,7vw,96px)}
-.sec-h{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:20px}
-.sec-h h2{font-size:clamp(30px,4.4vw,52px);line-height:1;letter-spacing:-.045em;font-weight:500;margin:14px 0 0}
-.ctl .core{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:22px 28px;align-items:end}
-.fld{display:grid;gap:10px}
-.fld>.lbl{padding-left:4px}
-.f-fuel{grid-column:span 7}.f-mode{grid-column:span 5}
-.f-rad{grid-column:span 4}.f-sort{grid-column:span 4}.f-prem{grid-column:span 4}
-.seg{position:relative;display:flex;padding:4px;border-radius:999px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--hair);gap:2px}
-.seg button{flex:1;position:relative;z-index:1;font:500 15px Geist,sans-serif;min-height:44px;padding:8px 14px;border-radius:999px;border:0;background:none;color:var(--mute);cursor:pointer;white-space:nowrap;transition:color .5s var(--spring),background .5s var(--spring),transform .4s var(--spring)}
-.seg button:hover{color:var(--ink)}
-.seg button:active{transform:scale(.97)}
-.seg button[aria-pressed=true]{background:var(--acc);color:var(--acc-ink);box-shadow:0 6px 20px -10px rgba(var(--acc-rgb),.9),inset 0 1px 0 rgba(255,255,255,.35)}
-.seg.mode button[aria-pressed=true]{background:rgba(255,255,255,.92);color:#0b0b0c;box-shadow:inset 0 1px 0 #fff}
-.sel{position:relative}
-.sel select{appearance:none;-webkit-appearance:none;width:100%;font:500 15px Geist,sans-serif;min-height:52px;padding:8px 44px 8px 18px;border-radius:999px;border:0;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);cursor:pointer;transition:background .5s var(--spring)}
-.sel select:hover{background:rgba(255,255,255,.07)}
-.sel select option{background:#121214}
-.sel svg{position:absolute;right:18px;top:50%;width:14px;height:14px;transform:translateY(-50%);pointer-events:none;color:var(--mute)}
-.tog{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:52px;padding:0 8px 0 18px;border-radius:999px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--hair);cursor:pointer;font-weight:500;font-size:15px}
-.tog input{position:absolute;opacity:0;width:1px;height:1px}
-.tog .sw{width:52px;height:36px;border-radius:999px;background:rgba(255,255,255,.1);position:relative;transition:background .5s var(--spring);flex:none}
-.tog .sw::after{content:"";position:absolute;top:4px;left:4px;width:28px;height:28px;border-radius:50%;background:#f3f3ef;box-shadow:0 2px 6px rgba(0,0,0,.35);transition:transform .55s var(--spring)}
-.tog input:checked+.sw{background:var(--acc)}
-.tog input:checked+.sw::after{transform:translateX(16px)}
-.tog:has(input:focus-visible){outline:2px solid var(--acc);outline-offset:3px}
-button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
-.searchbox:has(input:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
-
-/* Risultati */
-.results{padding-top:clamp(40px,7vw,96px);padding-bottom:clamp(48px,8vw,120px)}
-.status{font-size:14px;color:var(--mute);margin:0}
+.status{font-size:14px;color:var(--mute);margin:0 0 8px}
 .status.err{color:var(--warn)}
-.grid-res{display:grid;gap:20px}
-body.has-map .grid-res{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.res{display:grid;gap:16px;padding-bottom:24px}
+body.has-map .res{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .mapcol{display:none}
 body.has-map .mapcol{display:block}
-.mapcol .shell{position:sticky;top:96px}
-.map{height:min(72vh,640px);border-radius:calc(var(--r) - 6px);z-index:0;background:#0c0c0d;overflow:hidden}
+.map{height:min(70vh,620px);border-radius:10px;border:1px solid var(--line);position:sticky;top:12px;z-index:0}
 .map[hidden]{display:block}
 
-ol.list{list-style:none;margin:0;padding:0;display:grid;gap:12px}
-.st{--r:1.5rem}
-.st .core{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 16px;align-items:start;padding:20px 20px 16px}
-.st .rk{font-size:12px;color:var(--faint);padding-top:4px;width:22px}
-.st h3{margin:0;font-size:17px;line-height:1.25;font-weight:500;letter-spacing:-.015em}
-.st h3 span{color:var(--mute);font-weight:400}
-.st .addr{grid-column:2;color:var(--mute);font-size:14px}
-.st .price{grid-row:1/3;grid-column:3;text-align:right;font-size:clamp(34px,4vw,42px);line-height:.95;font-weight:500}
-.st .price span{display:block;font:500 11px "Geist Mono",monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-top:8px}
+ol.list{list-style:none;margin:0;padding:0}
+.st{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.st:last-child{border-bottom:0}
+.st h3{margin:0;font-size:16px;font-weight:600}
+.st h3 span{font-weight:400;color:var(--mute)}
+.st .addr{color:var(--mute);font-size:14px}
+.st .price{grid-row:1/3;grid-column:2;text-align:right;font-size:24px;font-weight:700;line-height:1.1}
+.st .price span{display:block;font-size:12px;font-weight:400;color:var(--mute)}
 .st.best .price{color:var(--acc)}
-.st.best .shell,.st.best{box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.45);background:rgba(var(--acc-rgb),.06)}
-.st h3 .tag{color:var(--acc-ink)}
-.tag{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;font-size:10px;text-transform:uppercase;letter-spacing:.16em;font-weight:600;background:var(--acc);color:var(--acc-ink);margin-left:8px;vertical-align:2px}
-.meta{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:14px;border-top:1px dashed rgba(255,255,255,.07)}
-.trend{grid-column:3;grid-row:3;justify-self:end;display:grid;justify-items:end;gap:2px;margin-top:4px}
-.trend svg{display:block;overflow:visible}
-.trend path{fill:none;stroke:var(--mute);stroke-width:1.25;stroke-linejoin:round;stroke-linecap:round}
-.trend circle{fill:var(--ink)}
-.trend.dn path{stroke:#7ee2a0}.trend.dn circle{fill:#7ee2a0}
-.trend.up path{stroke:#ff8a7a}.trend.up circle{fill:#ff8a7a}
-.trend .sub{font-size:11px;color:var(--faint);white-space:nowrap}
-.trend .sub b{font-weight:500;color:var(--mute)}
-.trend.dn .sub b{color:#7ee2a0}.trend.up .sub b{color:#ff8a7a}
-.trend.none{gap:0}.trend.none .lbl{font-size:11px;color:var(--faint)}
-.chip{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.04)}
-.chip svg{width:14px;height:14px}
-.chip.km{color:var(--ink);font-weight:500}
-.chip.old{color:var(--warn);background:rgba(245,158,11,.08)}
-.acts{margin-left:auto;display:flex;gap:6px}
-.ghost{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;border:0;background:none;color:var(--mute);font:500 14px Geist,sans-serif;cursor:pointer;transition:color .5s var(--spring),background .5s var(--spring)}
-.ghost:hover{color:var(--ink);background:rgba(255,255,255,.05)}
+.st.best h3::after{content:"più basso";margin-left:8px;font-size:12px;font-weight:600;color:var(--acc)}
+.meta{font-size:14px;color:var(--mute);display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center}
+.meta .old{color:var(--warn)}
+.acts{grid-column:1;display:flex;gap:16px;font-size:14px}
+.acts a,.acts button{background:none;border:0;padding:6px 0;cursor:pointer;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 
-/* Mappa scura e pin */
-.leaflet-container{background:#0c0c0d;font-family:Geist,sans-serif}
-.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.35)}
-.leaflet-bar{border:0!important;box-shadow:0 0 0 1px var(--hair2)!important;border-radius:14px!important;overflow:hidden}
-.leaflet-bar a{background:rgba(18,18,20,.9)!important;color:var(--ink)!important;border-bottom:1px solid var(--hair)!important;width:36px!important;height:36px!important;line-height:36px!important}
-.leaflet-control-attribution{background:rgba(5,5,5,.6)!important;color:var(--faint)!important;border-radius:8px 0 0 0}
-.leaflet-control-attribution a{color:var(--mute)!important}
-.pin{background:#151517;color:#f3f3ef;border-radius:999px;padding:3px 9px;font:600 13px/1.3 Geist,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.02em;white-space:nowrap;box-shadow:0 0 0 1px rgba(255,255,255,.16),0 8px 18px -6px rgba(0,0,0,.7);transform:translate(-50%,calc(-100% - 6px));display:inline-block;position:relative}
-.pin::after{content:"";position:absolute;left:50%;bottom:-5px;margin-left:-4px;width:8px;height:8px;background:inherit;transform:rotate(45deg);border-radius:0 0 2px 0;box-shadow:1px 1px 0 rgba(255,255,255,.12)}
-.pin.lo{background:#0f2a1a;color:#7ee2a0;box-shadow:0 0 0 1px rgba(126,226,160,.35),0 8px 18px -6px rgba(0,0,0,.7)}
-.pin.hi{background:#111;color:rgba(243,243,239,.45)}
-.pin.best{background:var(--acc);color:var(--acc-ink);font-size:15px;padding:4px 11px;box-shadow:0 0 0 4px rgba(var(--acc-rgb),.25),0 10px 24px -6px rgba(var(--acc-rgb),.6)}
-.me{width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgba(255,255,255,.18),0 0 0 10px rgba(255,255,255,.06)}
+.trend{grid-column:2;grid-row:3/5;justify-self:end;align-self:end;text-align:right;font-size:12px;color:var(--mute)}
+.trend svg{display:block;margin-left:auto}
+.trend path{fill:none;stroke:var(--mute);stroke-width:1.5;stroke-linejoin:round}
+.trend circle{fill:var(--mute)}
+.trend.dn path{stroke:var(--dn)}.trend.dn circle{fill:var(--dn)}.trend.dn b{color:var(--dn)}
+.trend.up path{stroke:var(--up)}.trend.up circle{fill:var(--up)}.trend.up b{color:var(--up)}
+.trend b{font-weight:600}
+
+.pin{background:#fff;color:#1b1b1b;border:1px solid #1b1b1b;border-radius:4px;padding:0 4px;font:600 13px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;transform:translate(-50%,calc(-100% - 5px));display:inline-block;position:relative}
+.pin::after{content:"";position:absolute;left:50%;bottom:-5px;margin-left:-4px;border:4px solid transparent;border-top-color:#1b1b1b;border-bottom:0}
+.pin.lo{background:#e3f3e7;border-color:#1e7a3c;color:#145a2b}.pin.lo::after{border-top-color:#1e7a3c}
+.pin.hi{color:#777;border-color:#999}.pin.hi::after{border-top-color:#999}
+.pin.best{background:var(--acc-bg);color:var(--acc-ink);border-color:#1b1b1b;font-size:15px}
+.me{width:14px;height:14px;border-radius:50%;background:#1c6dd0;border:2px solid #fff;box-shadow:0 0 0 1px #1c6dd0}
 .leaflet-div-icon{background:none;border:0}
-.leaflet-popup-content-wrapper{background:#121214;color:var(--ink);border-radius:18px;box-shadow:0 0 0 1px var(--hair2),0 24px 48px -16px rgba(0,0,0,.8)}
-.leaflet-popup-tip{background:#121214}
-.leaflet-popup-content{font:14px/1.5 Geist,sans-serif;margin:14px 16px}
-.leaflet-popup-content b{font-size:15px;font-weight:600}
-.leaflet-popup-content a{color:var(--acc)}
-.leaflet-container a.leaflet-popup-close-button{color:var(--mute)}
+.leaflet-popup-content{font:14px/1.4 system-ui,sans-serif}
+@media(prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}}
 
-footer{padding-bottom:64px;color:var(--faint);font-size:13px}
-footer .core{display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-between;align-items:center;padding:18px 24px;border-radius:calc(var(--r) - 6px)}
-footer a{color:var(--mute);text-underline-offset:3px}
+footer{color:var(--mute);font-size:13px;padding:16px 0 32px;border-top:1px solid var(--line)}
+footer p{margin:0 0 6px;max-width:75ch}
 
-/* Entrate in scena */
-.rv{opacity:0;transform:translateY(48px);filter:blur(8px);transition:opacity .9s var(--spring),transform .9s var(--spring),filter .9s var(--spring)}
-.rv.in{opacity:1;transform:none;filter:none}
-@media(prefers-reduced-motion:reduce){.rv{opacity:1;transform:none;filter:none;transition:none}*{transition-duration:.01ms!important;animation:none!important}}
-
-/* Tablet */
-@media(max-width:1023px){
-  body.has-map .grid-res{grid-template-columns:1fr}
-  body.has-map .mapcol{order:-1}
-  .mapcol .shell{position:static}
-  .map{height:min(56vh,440px)}
+@media(max-width:900px){
+  body.has-map .res{grid-template-columns:1fr}
+  .map{position:static;height:min(50vh,380px)}
+  .mapcol{order:-1}
 }
-/* Telefono */
-@media(max-width:767px){
-  :root{--r:1.5rem}
-  .b-hero,.b-side,.f-fuel,.f-mode,.f-rad,.f-sort,.f-prem{grid-column:1/-1}
-  .board{gap:10px}
-  .stack{grid-template-rows:none;grid-template-columns:1fr 1fr;gap:10px}
-  .stack .stat:last-child:nth-child(odd){grid-column:1/-1}
-  .b-hero .core{min-height:0;gap:22px}
-  .finder.shell,.finder .core{border-radius:2rem}
-  .finder .core{flex-direction:column;align-items:stretch}
-  .finder .cta{justify-content:space-between}
-  .searchbox{flex:0 0 auto}
-  .ctl .core{gap:18px}
-  .seg button{padding:8px 8px;font-size:14px}
-  .st .core{grid-template-columns:minmax(0,1fr) auto;padding:16px 16px 12px}
-  .st .rk{display:none}
-  .st .addr{grid-column:1}
-  .st .price{grid-column:2}
-  .st .trend{grid-column:2;grid-row:3}
-  .acts{margin-left:0;width:100%;justify-content:space-between}
-  .mid{font-size:30px}
+@media(max-width:600px){
+  .board{grid-template-columns:1fr}
+  .best-p{border-right:0;border-bottom:1px solid var(--line)}
+  .big{font-size:44px}
+  .find .btn.pri{flex:1 1 100%}
+  .ctl{gap:10px}
+  .seg{flex:1 1 100%}.seg button{flex:1;padding:0 6px}
+  select{flex:1 1 40%;font-size:15px;padding:0 4px}
+  label.chk{flex:1 1 100%}
 }
 </style>
 </head>
 <body>
-<div class="atmo" aria-hidden="true"><i></i><i></i></div>
-<div class="grain" aria-hidden="true"></div>
-
-<nav class="island" aria-label="Principale">
-  <span class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16M3 21h13M4 10h11M15 8l3 2v8a1.5 1.5 0 0 0 3 0V9l-3-3"/></svg>Carburante</span>
-  <span class="live" id="live"><span class="dot"></span><span id="liveTxt">Dati MIMIT</span></span>
-  <button class="burger" id="burger" aria-expanded="false" aria-controls="sheet" aria-label="Informazioni"><i></i><i></i></button>
-</nav>
-
-<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Informazioni sui dati">
-  <div class="wrap">
-    <span class="eyebrow st-i">Come funziona</span>
-    <h2 class="st-i">Prezzi ufficiali, letti ogni 30 minuti.</h2>
-    <p class="st-i">I prezzi vengono dal servizio in tempo reale dell'Osservatorio prezzi carburanti del Ministero delle Imprese e del Made in Italy. Se il servizio non risponde, l'app usa il file giornaliero con i prezzi in vigore alle 8:00.</p>
-    <div class="facts st-i">
-      <div class="shell"><div class="core"><div class="lbl">Per ogni distributore</div><p style="margin:8px 0 0;color:var(--ink)">La data in cui il gestore ha comunicato il prezzo. In arancione se ha più di 7 giorni.</p></div></div>
-      <div class="shell"><div class="core"><div class="lbl">Premium</div><p style="margin:8px 0 0;color:var(--ink)">Aggiunge gasolio e benzine speciali: Blue Diesel, HVO, V-Power e simili.</p></div></div>
-    </div>
-    <p class="st-i">Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> (licenza IODL 2.0). Sito ufficiale: <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.</p>
-  </div>
-</div>
-
-<div class="page">
-<header class="hero"><div class="wrap">
-  <span class="eyebrow rv"><b>●</b> Dati ufficiali MIMIT</span>
-  <h1 class="rv">Il pieno più <em>economico</em>, vicino a te.</h1>
-  <p class="src rv" id="src">Caricamento dei dati…</p>
-
-  <div class="finder shell rv"><div class="core">
-    <button class="cta" id="gps">Usa la mia posizione<span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></span></button>
-    <label class="searchbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
-      <input type="search" id="q" list="comuni" placeholder="oppure cerca un comune" autocomplete="off" aria-label="Cerca un comune"></label>
+<header class="wrap">
+  <h1>Prezzi carburante vicino a te</h1>
+  <p class="src" id="src">Caricamento dei dati…</p>
+  <div class="find">
+    <button class="btn pri" id="gps">Usa la mia posizione</button>
+    <input type="search" id="q" list="comuni" placeholder="oppure cerca un comune" autocomplete="off" aria-label="Cerca un comune">
     <datalist id="comuni"></datalist>
-  </div></div>
+  </div>
+</header>
 
-  <div class="board" id="board"></div>
-</div></header>
-
-<main>
-  <section class="filters wrap" aria-labelledby="h-filt">
-    <div class="sec-h rv"><div><span class="eyebrow">Filtri</span><h2 id="h-filt">Cosa cerchi</h2></div></div>
-    <div class="ctl shell rv"><div class="core">
-      <div class="fld f-fuel"><span class="lbl">Carburante</span>
-        <div class="seg" id="fuel" role="group" aria-label="Carburante">
-          <button data-v="diesel">Diesel</button><button data-v="benzina">Benzina</button><button data-v="gpl">GPL</button><button data-v="metano">Metano</button>
-        </div></div>
-      <div class="fld f-mode"><span class="lbl">Rifornimento</span>
-        <div class="seg mode" id="mode" role="group" aria-label="Modalità">
-          <button data-v="self">Self</button><button data-v="serv">Servito</button><button data-v="any">Entrambi</button>
-        </div></div>
-      <div class="fld f-rad"><span class="lbl">Raggio</span>
-        <div class="sel"><select id="radius" aria-label="Raggio"><option value="3">Entro 3 km</option><option value="5">Entro 5 km</option><option value="10">Entro 10 km</option><option value="20">Entro 20 km</option></select><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
-      <div class="fld f-sort"><span class="lbl">Ordine</span>
-        <div class="sel"><select id="sort" aria-label="Ordina"><option value="price">Per prezzo, poi data</option><option value="date">Per data, poi prezzo</option><option value="dist">Per distanza</option></select><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
-      <div class="fld f-prem"><span class="lbl">Carburanti speciali</span>
-        <label class="tog">Includi premium<input type="checkbox" id="prem"><span class="sw" aria-hidden="true"></span></label></div>
-    </div></div>
-  </section>
-
-  <section class="results wrap" aria-labelledby="h-res">
-    <div class="sec-h rv"><div><span class="eyebrow">Risultati</span><h2 id="h-res">Distributori intorno</h2></div><p class="status" id="status" aria-live="polite"></p></div>
-    <div class="grid-res">
-      <ol class="list" id="list"></ol>
-      <div class="mapcol"><div class="shell"><div class="map" id="map" hidden aria-label="Mappa dei distributori"></div></div></div>
+<main class="wrap">
+  <div id="board"></div>
+  <div class="ctl">
+    <div class="seg" id="fuel" role="group" aria-label="Carburante">
+      <button data-v="diesel">Diesel</button><button data-v="benzina">Benzina</button><button data-v="gpl">GPL</button><button data-v="metano">Metano</button>
     </div>
-  </section>
-
-  <footer class="wrap"><div class="shell"><div class="core">
-    <span>Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> · licenza IODL 2.0</span>
-    <span>Mappa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></span>
-  </div></div></footer>
+    <div class="seg mode" id="mode" role="group" aria-label="Modalità">
+      <button data-v="self">Self</button><button data-v="serv">Servito</button><button data-v="any">Entrambi</button>
+    </div>
+    <select id="radius" aria-label="Raggio"><option value="3">Entro 3 km</option><option value="5">Entro 5 km</option><option value="10">Entro 10 km</option><option value="20">Entro 20 km</option></select>
+    <select id="sort" aria-label="Ordina"><option value="price">Per prezzo, poi data</option><option value="date">Per data, poi prezzo</option><option value="dist">Per distanza</option></select>
+    <label class="chk"><input type="checkbox" id="prem"> Includi premium</label>
+  </div>
+  <p class="status" id="status" aria-live="polite"></p>
+  <div class="res">
+    <ol class="list box" id="list" hidden></ol>
+    <div class="mapcol"><div class="map" id="map" hidden aria-label="Mappa dei distributori"></div></div>
+  </div>
 </main>
-</div>
+
+<footer class="wrap">
+  <p>Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> (licenza IODL 2.0). I prezzi vengono letti ogni 30 minuti dal servizio in tempo reale del Ministero; se non risponde, si usa il file giornaliero con i prezzi delle 8:00.</p>
+  <p>Per ogni distributore c'è la data in cui il gestore ha comunicato il prezzo (in arancione se ha più di 7 giorni) e l'andamento degli ultimi 15 giorni, col prezzo self più basso di ogni giorno. "Premium" aggiunge Blue Diesel, HVO, V-Power e simili.</p>
+  <p>Mappa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Sito ufficiale: <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.</p>
+</footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script>
@@ -358,16 +182,6 @@ const S = { fuel: store.get('fuel', 'diesel'), mode: store.get('mode', 'self'), 
 let meta = null, comuni = null;
 const tileCache = new Map();
 
-// Icone a tratto sottile
-const IC = {
-  arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>',
-  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.1-7-11.5a7 7 0 0 1 14 0C19 14.9 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
-  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
-  map: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-5 2v14l5-2 6 2 5-2V4l-5 2-6-2ZM9 4v14M15 6v14"/></svg>',
-  road: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true"><path d="M7 3 4 21M17 3l3 18M12 4v2M12 10v3M12 17v3"/></svg>',
-  gauge: '<svg class="gauge" viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" aria-hidden="true"><path d="M10 40a20 20 0 1 1 36 0"/><path d="M28 36 38 22" stroke-width="1.5"/><circle cx="28" cy="36" r="2.5" fill="currentColor"/><path d="M14 30h3M28 14v3M42 30h-3M18 19l2 2M38 19l-2 2" opacity=".5"/></svg>',
-};
-
 // Classificazione dei nomi carburante del MIMIT
 const FUEL = {
   diesel:  { base: n => n === 'gasolio', prem: n => /gasolio|diesel|hvo/.test(n) && !/riscald|agricol|marin/.test(n), label: 'Diesel' },
@@ -380,8 +194,8 @@ const FUEL = {
 const HKEY = { diesel: 'd', benzina: 'b', gpl: 'g', metano: 'm' };
 function spark(vals, days) {
   const pts = (vals || []).map((v, i) => v == null ? null : [i, v / 1000]).filter(Boolean);
-  if (pts.length < 2) return `<div class="trend none"><span class="sub">storico in arrivo</span></div>`;
-  const W = 112, H = 30, n = vals.length - 1, ys = pts.map(p => p[1]);
+  if (pts.length < 2) return `<div class="trend">storico in arrivo</div>`;
+  const W = 96, H = 26, n = vals.length - 1, ys = pts.map(p => p[1]);
   let lo = Math.min(...ys), hi = Math.max(...ys); if (hi - lo < 0.01) { const m = (hi + lo) / 2; lo = m - 0.005; hi = m + 0.005 }
   const X = i => (i / n * (W - 6) + 3).toFixed(1), Y = v => (H - 3 - (v - lo) / (hi - lo) * (H - 6)).toFixed(1);
   // linea interrotta dove manca il dato di un giorno
@@ -392,16 +206,8 @@ function spark(vals, days) {
   const txt = cls === 'eq' ? 'stabile' : (dlt < 0 ? '−' : '+') + Math.abs(dlt).toFixed(3).replace('.', ',') + ' €';
   const from = days ? fmtDate(days[fi]).slice(0, 5) : '';
   return `<div class="trend ${cls}" title="Prezzo self più basso del giorno, dal ${esc(from)} a oggi: min ${eur(Math.min(...ys))}, max ${eur(Math.max(...ys))}">
-    <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><path d="${path}"/><circle cx="${X(li)}" cy="${Y(lv)}" r="2.5"/></svg>
-    <span class="sub"><b>${txt}</b> dal ${esc(from)}</span></div>`;
-}
-
-// Entrata in scena degli elementi quando arrivano nella finestra
-const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => {
-  for (const e of es) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target) }
-}, { rootMargin: '0px 0px -6% 0px' }) : null;
-function reveal(root) {
-  for (const el of (root || document).querySelectorAll('.rv:not(.in)')) io ? io.observe(el) : el.classList.add('in');
+    <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><path d="${path}"/><circle cx="${X(li)}" cy="${Y(lv)}" r="2"/></svg>
+    <b>${txt}</b> in 15 gg</div>`;
 }
 
 function setSeg(id, val) { for (const b of $(id).querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.v === val) }
@@ -418,8 +224,7 @@ function dist(a, b, c, d) {
 async function getJSON(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status + ' ' + url); return r.json() }
 
 function emptyBoard(title, text) {
-  $('board').innerHTML = `<article class="shell empty b-wide rv"><div class="core">${IC.gauge}<div class="t">${title}</div><p>${text}</p></div></article>`;
-  reveal($('board'));
+  $('board').innerHTML = `<p class="box empty">${text}</p>`;
 }
 
 async function loadMeta() {
@@ -428,13 +233,10 @@ async function loadMeta() {
     const gen = new Date(meta.generato);
     const t = d => esc(d.toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }));
     $('src').innerHTML = meta.tempo_reale
-      ? `Prezzi in tempo reale dal Ministero delle Imprese e del Made in Italy, aggiornati il <b>${t(new Date(meta.tempo_reale))}</b>. Ogni prezzo riporta quando il gestore l'ha comunicato.`
-      : `Dati ufficiali del Ministero delle Imprese e del Made in Italy: estrazione del <b>${esc(fmtDate(meta.estrazione))}</b> (prezzi in vigore alle 8:00), scaricati il ${t(gen)}.`;
-    const at = new Date(meta.tempo_reale || meta.generato);
-    $('liveTxt').innerHTML = `${meta.tempo_reale ? 'Live' : 'Giornaliero'}<span class="txt-long"> · ${esc(at.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }))}</span>`;
+      ? `Dati ufficiali MIMIT, aggiornati il <b>${t(new Date(meta.tempo_reale))}</b>.`
+      : `Dati ufficiali MIMIT del <b>${esc(fmtDate(meta.estrazione))}</b> (prezzi delle 8:00), scaricati il ${t(gen)}.`;
   } catch (e) {
     $('src').textContent = 'Dati non trovati: esegui prima scripts/build.py (vedi LEGGIMI).';
-    $('liveTxt').textContent = 'Dati assenti';
     status('Impossibile leggere data/meta.json.', true);
   }
 }
@@ -492,7 +294,7 @@ async function render() {
   document.documentElement.dataset.fuel = S.fuel;
   $('radius').value = S.radius; $('sort').value = S.sort; $('prem').checked = S.prem;
   if (!meta) return;
-  if (!S.pos) { emptyBoard('Dove sei?', 'Premi “Usa la mia posizione” o cerca un comune: ti mostro il prezzo più basso, la media della zona e quanto risparmi su un pieno.'); return }
+  if (!S.pos) { emptyBoard('', 'Usa la tua posizione o cerca un comune per vedere i distributori vicini.'); return }
   const [lat, lng] = S.pos, R = +S.radius, F = FUEL[S.fuel];
   status('Cerco i distributori…');
   const tiles = await tilesFor(lat, lng, R);
@@ -520,8 +322,8 @@ async function render() {
   rows.sort(cmp[S.sort]);
   const where = S.place ? ` da ${S.place}` : '';
   if (!rows.length) {
-    $('list').innerHTML = '';
-    emptyBoard('Nessun distributore qui.', `Nessun distributore con ${esc(F.label)} ${S.mode === 'self' ? 'self ' : S.mode === 'serv' ? 'servito ' : ''}entro ${R} km${esc(where)}. Prova ad allargare il raggio.`);
+    $('list').innerHTML = ''; $('list').hidden = true;
+    emptyBoard('', `Nessun distributore con ${esc(F.label)} ${S.mode === 'self' ? 'self ' : S.mode === 'serv' ? 'servito ' : ''}entro ${R} km${esc(where)}. Prova ad allargare il raggio.`);
     status('');
     if (map) { layer.clearLayers(); }
     return;
@@ -530,38 +332,30 @@ async function render() {
   const near = rows.reduce((m, r) => r.d < m.d ? r : m, rows[0]);
   const avg = rows.reduce((t, r) => t + r.p, 0) / rows.length;
   const save = (avg - cheap.p) * 50;
-  const stats = [
-    `<article class="shell stat"><div class="core"><span class="lbl">Media su ${rows.length} distributori</span><div><div class="mid num">${eur(avg)}<small>€/l</small></div></div></div></article>`,
-    `<article class="shell stat"><div class="core"><span class="lbl">Il più vicino · ${esc(km(near.d))}</span><div><div class="mid num">${eur(near.p)}<small>€/l</small></div><div class="sub">${esc(near.s[2] || near.s[1])}</div></div></div></article>`,
-  ];
-  if (save >= 0.5) stats.push(`<article class="shell stat save"><div class="core"><span class="lbl">Risparmio su un pieno da 50 l</span><div><div class="mid num">${save.toFixed(2).replace('.', ',')}<small>€</small></div><div class="sub">rispetto alla media della zona</div></div></div></article>`);
-  $('board').innerHTML = `
-    <article class="shell b-hero rv"><div class="core">
-      <span class="eyebrow">Più basso · <b>${esc(F.label)}</b> · ${R} km</span>
+  $('board').innerHTML = `<section class="box board">
+    <div class="best-p"><div class="lbl">Più economico · ${esc(F.label)} entro ${R} km</div>
       <div class="big num">${eur(cheap.p)}<small>€/l</small></div>
-      <div class="row-end"><div class="who">${esc(cheap.s[2] || cheap.s[1])}<br><span>${esc(cheap.s[4] || cheap.s[1])} · ${esc(km(cheap.d))}</span></div>
-        <a class="cta" href="${navUrl(cheap.s)}" target="_blank" rel="noopener">Portami qui<span class="ic">${IC.arrow}</span></a></div>
-    </div></article>
-    <div class="b-side rv"><div class="stack" style="--n:${stats.length}">${stats.join('')}</div></div>`;
+      <div class="who">${esc(cheap.s[2] || cheap.s[1])} <span>· ${esc(cheap.s[4] || cheap.s[1])} · ${esc(km(cheap.d))}</span></div>
+      <a class="btn" href="${navUrl(cheap.s)}" target="_blank" rel="noopener">Indicazioni</a></div>
+    <dl class="stats">
+      <div><dt>Media (${rows.length} distributori)</dt><dd class="num">${eur(avg)} €</dd></div>
+      <div><dt>Il più vicino</dt><dd class="num">${eur(near.p)} €<small>${esc(near.s[2] || near.s[1])} · ${esc(km(near.d))}</small></dd></div>
+      ${save >= 0.5 ? `<div class="save"><dt>Pieno da 50 l al più economico</dt><dd class="num">−${save.toFixed(2).replace('.', ',')} €<small>rispetto alla media</small></dd></div>` : ''}
+    </dl></section>`;
   drawMap(rows, cheap, lat, lng, R);
   const estr = meta.tempo_reale ? new Date(meta.tempo_reale).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }) : meta.estrazione;
   $('list').innerHTML = rows.slice(0, 80).map((r, i) => {
     const s = r.s, age = dayDiff(r.dt, estr), old = age > 7;
-    return `<li class="shell st${r === cheap ? ' best' : ''} rv"><div class="core">
-      <span class="rk mono">${String(i + 1).padStart(2, '0')}</span>
-      <h3>${esc(s[2] || 'Distributore')} <span>· ${esc(s[1])}</span>${r === cheap ? '<span class="tag">Più basso</span>' : ''}</h3>
-      <div class="price num">${eur(r.p)}<span>${r.self ? 'self' : 'servito'}${r.name.toLowerCase() !== S.fuel && !FUEL[S.fuel].base(r.name.toLowerCase()) ? ' · ' + esc(r.name) : ''}</span></div>
-      ${spark(r.h, r.days)}
+    return `<li class="st${r === cheap ? ' best' : ''}">
+      <h3>${esc(s[2] || 'Distributore')} <span>· ${esc(s[1])}</span></h3>
+      <div class="price num">${eur(r.p)}<small>€</small><span>${r.self ? 'self' : 'servito'}${r.name.toLowerCase() !== S.fuel && !FUEL[S.fuel].base(r.name.toLowerCase()) ? ' · ' + esc(r.name) : ''}</span></div>
       <div class="addr">${s[3] ? esc(s[3]) + ', ' + esc(s[4]) + ' (' + esc(s[5]) + ')' : 'Indirizzo non disponibile'}</div>
-      <div class="meta">
-        <span class="chip km">${IC.pin}${esc(km(r.d))}</span>
-        <span class="chip${old ? ' old' : ''}">${IC.clock}${esc(fmtDate(r.dt))}${old ? ` · ${age} giorni fa` : ''}</span>
-        ${s[8] ? `<span class="chip">${IC.road}autostradale</span>` : ''}
-        <span class="acts"><button class="ghost onmap" data-id="${esc(s[0])}">${IC.map}Sulla mappa</button><a class="cta dark" href="${navUrl(s)}" target="_blank" rel="noopener">Portami qui<span class="ic">${IC.arrow}</span></a></span>
-      </div>
-    </div></li>`;
+      <div class="meta"><span class="num">${esc(km(r.d))}</span><span class="${old ? 'old' : ''}">prezzo del ${esc(fmtDate(r.dt))}${old ? ` (${age} giorni fa)` : ''}</span>${s[8] ? '<span>autostradale</span>' : ''}</div>
+      ${spark(r.h, r.days)}
+      <div class="acts"><button class="onmap" data-id="${esc(s[0])}">Mappa</button><a href="${navUrl(s)}" target="_blank" rel="noopener">Indicazioni</a></div>
+    </li>`;
   }).join('');
-  reveal($('board')); reveal($('list'));
+  $('list').hidden = false;
   status(`${rows.length} distributori entro ${R} km${where}${rows.length > 80 ? ', mostro i primi 80' : ''}.`);
 }
 
@@ -580,16 +374,6 @@ async function loadComuni() {
   try { comuni = await getJSON('data/comuni.json') } catch { comuni = [] ; return }
   $('comuni').innerHTML = comuni.map(c => `<option value="${esc(c[0] + ' (' + c[1] + ')')}">`).join('');
 }
-
-// Pannello informazioni
-function sheet(open) {
-  $('sheet').classList.toggle('open', open);
-  $('burger').setAttribute('aria-expanded', open);
-  document.body.style.overflow = open ? 'hidden' : '';
-}
-$('burger').addEventListener('click', () => sheet($('burger').getAttribute('aria-expanded') !== 'true'));
-$('sheet').addEventListener('click', e => { if (e.target === $('sheet') || e.target.classList.contains('wrap')) sheet(false) });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') sheet(false) });
 
 $('gps').addEventListener('click', locate);
 $('list').addEventListener('click', e => {
@@ -612,7 +396,6 @@ $('radius').addEventListener('change', e => { S.radius = e.target.value; render(
 $('sort').addEventListener('change', e => { S.sort = e.target.value; render() });
 $('prem').addEventListener('change', e => { S.prem = e.target.checked; render() });
 
-reveal();
 loadMeta().then(async () => {
   render();
   try {
