@@ -191,6 +191,16 @@ ol.list{list-style:none;margin:0;padding:0;display:grid;gap:12px}
 .st h3 .tag{color:var(--acc-ink)}
 .tag{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;font-size:10px;text-transform:uppercase;letter-spacing:.16em;font-weight:600;background:var(--acc);color:var(--acc-ink);margin-left:8px;vertical-align:2px}
 .meta{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:14px;border-top:1px dashed rgba(255,255,255,.07)}
+.trend{grid-column:3;grid-row:3;justify-self:end;display:grid;justify-items:end;gap:2px;margin-top:4px}
+.trend svg{display:block;overflow:visible}
+.trend path{fill:none;stroke:var(--mute);stroke-width:1.25;stroke-linejoin:round;stroke-linecap:round}
+.trend circle{fill:var(--ink)}
+.trend.dn path{stroke:#7ee2a0}.trend.dn circle{fill:#7ee2a0}
+.trend.up path{stroke:#ff8a7a}.trend.up circle{fill:#ff8a7a}
+.trend .sub{font-size:11px;color:var(--faint);white-space:nowrap}
+.trend .sub b{font-weight:500;color:var(--mute)}
+.trend.dn .sub b{color:#7ee2a0}.trend.up .sub b{color:#ff8a7a}
+.trend.none{gap:0}.trend.none .lbl{font-size:11px;color:var(--faint)}
 .chip{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.04)}
 .chip svg{width:14px;height:14px}
 .chip.km{color:var(--ink);font-weight:500}
@@ -254,6 +264,7 @@ footer a{color:var(--mute);text-underline-offset:3px}
   .st .rk{display:none}
   .st .addr{grid-column:1}
   .st .price{grid-column:2}
+  .st .trend{grid-column:2;grid-row:3}
   .acts{margin-left:0;width:100%;justify-content:space-between}
   .mid{font-size:30px}
 }
@@ -365,6 +376,26 @@ const FUEL = {
   metano:  { base: n => n === 'metano', prem: n => /metano|l-gnc|gnc/.test(n), label: 'Metano' },
 };
 
+// Storico: chiave del carburante nei file data/storico e mini grafico degli ultimi 15 giorni
+const HKEY = { diesel: 'd', benzina: 'b', gpl: 'g', metano: 'm' };
+function spark(vals, days) {
+  const pts = (vals || []).map((v, i) => v == null ? null : [i, v / 1000]).filter(Boolean);
+  if (pts.length < 2) return `<div class="trend none"><span class="sub">storico in arrivo</span></div>`;
+  const W = 112, H = 30, n = vals.length - 1, ys = pts.map(p => p[1]);
+  let lo = Math.min(...ys), hi = Math.max(...ys); if (hi - lo < 0.01) { const m = (hi + lo) / 2; lo = m - 0.005; hi = m + 0.005 }
+  const X = i => (i / n * (W - 6) + 3).toFixed(1), Y = v => (H - 3 - (v - lo) / (hi - lo) * (H - 6)).toFixed(1);
+  // linea interrotta dove manca il dato di un giorno
+  let path = '', prev = -2;
+  for (const [i, v] of pts) { path += (i === prev + 1 ? 'L' : 'M') + X(i) + ' ' + Y(v); prev = i }
+  const [li, lv] = pts[pts.length - 1], [fi, fv] = pts[0], dlt = lv - fv;
+  const cls = Math.abs(dlt) < 0.0005 ? 'eq' : dlt < 0 ? 'dn' : 'up';
+  const txt = cls === 'eq' ? 'stabile' : (dlt < 0 ? '−' : '+') + Math.abs(dlt).toFixed(3).replace('.', ',') + ' €';
+  const from = days ? fmtDate(days[fi]).slice(0, 5) : '';
+  return `<div class="trend ${cls}" title="Prezzo self più basso del giorno, dal ${esc(from)} a oggi: min ${eur(Math.min(...ys))}, max ${eur(Math.max(...ys))}">
+    <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><path d="${path}"/><circle cx="${X(li)}" cy="${Y(lv)}" r="2.5"/></svg>
+    <span class="sub"><b>${txt}</b> dal ${esc(from)}</span></div>`;
+}
+
 // Entrata in scena degli elementi quando arrivano nella finestra
 const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => {
   for (const e of es) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target) }
@@ -417,7 +448,10 @@ async function tilesFor(lat, lng, rkm) {
     }
   const out = [];
   await Promise.all(keys.map(async k => {
-    if (!tileCache.has(k)) tileCache.set(k, getJSON('data/tiles/' + k + '.json').catch(() => null));
+    if (!tileCache.has(k)) tileCache.set(k, Promise.all([
+      getJSON('data/tiles/' + k + '.json').catch(() => null),
+      getJSON('data/storico/' + k + '.json').catch(() => null),
+    ]).then(([t, h]) => t && Object.assign(t, { h })));
     const t = await tileCache.get(k); if (t) out.push(t);
   }));
   return out;
@@ -476,7 +510,7 @@ async function render() {
         if (!isBase && !(S.prem && F.prem(n))) { continue }
         if (!best || p < best.p) best = { p, self, dt, name: t.f[fi] };
       }
-      if (best) rows.push({ s, d, ...best });
+      if (best) rows.push({ s, d, ...best, h: t.h && t.h.s[s[0]] && t.h.s[s[0]][HKEY[S.fuel]], days: t.h && t.h.giorni });
     }
   }
   // a parità di prezzo vince il prezzo comunicato più di recente (dt è "AAAA-MM-GG HH:MM")
@@ -517,6 +551,7 @@ async function render() {
       <span class="rk mono">${String(i + 1).padStart(2, '0')}</span>
       <h3>${esc(s[2] || 'Distributore')} <span>· ${esc(s[1])}</span>${r === cheap ? '<span class="tag">Più basso</span>' : ''}</h3>
       <div class="price num">${eur(r.p)}<span>${r.self ? 'self' : 'servito'}${r.name.toLowerCase() !== S.fuel && !FUEL[S.fuel].base(r.name.toLowerCase()) ? ' · ' + esc(r.name) : ''}</span></div>
+      ${spark(r.h, r.days)}
       <div class="addr">${s[3] ? esc(s[3]) + ', ' + esc(s[4]) + ' (' + esc(s[5]) + ')' : 'Indirizzo non disponibile'}</div>
       <div class="meta">
         <span class="chip km">${IC.pin}${esc(km(r.d))}</span>

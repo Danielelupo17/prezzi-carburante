@@ -13,7 +13,8 @@ Solo libreria standard di Python 3.8+.
 """
 import argparse, csv, io, json, math, os, re, shutil, sys, urllib.request
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 URL_ANAG = "https://www.mimit.gov.it/images/exportCSV/anagrafica_impianti_attivi.csv"
 URL_PREZZI = "https://www.mimit.gov.it/images/exportCSV/prezzo_alle_8.csv"
@@ -110,6 +111,72 @@ def iso_dt(v):
         return v or ""
     d, mo, y, h, mi = m.groups()
     return f"{y}-{int(mo):02d}-{int(d):02d} {int(h):02d}:{mi}"
+
+
+GIORNI_STORICO = 15
+BASE = {"gasolio": "d", "benzina": "b", "gpl": "g", "metano": "m"}
+
+
+def load_prev_storico(k):
+    """Storico gia' pubblicato per un riquadro: dal sito online (STORICO_URL) o dalla cartella locale."""
+    base = os.environ.get("STORICO_URL", "").rstrip("/")
+    try:
+        if base:
+            req = urllib.request.Request(f"{base}/data/storico/{k}.json", headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.loads(r.read().decode("utf-8"))
+        with open(os.path.join(OUT, "storico", k + ".json"), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def build_storico(tiles, fuels):
+    """Un prezzo al giorno per gli ultimi GIORNI_STORICO giorni, per i 4 carburanti base.
+    Il prezzo e' il self piu' basso (o il servito, se manca il self). Per i giorni dalla data
+    in cui il gestore ha comunicato il prezzo attuale fino a oggi il prezzo e' noto: e' quello attuale.
+    Il resto viene dalle esecuzioni precedenti, lette dal sito gia' pubblicato."""
+    today = datetime.now(ZoneInfo("Europe/Rome")).date()
+    days = [(today - timedelta(days=i)).isoformat() for i in range(GIORNI_STORICO - 1, -1, -1)]
+    base_of = {i: BASE.get(n.lower().strip()) for i, n in enumerate(fuels)}
+    sdir = os.path.join(OUT, "storico")
+    out, n_prev = {}, 0
+    for k, stations in tiles.items():
+        prev = load_prev_storico(k)
+        if prev:
+            n_prev += 1
+        pdays = prev.get("giorni", []) if prev else []
+        pst = prev.get("s", {}) if prev else {}
+        res = {}
+        for st in stations:
+            sid = str(st[0])
+            cur = {}
+            for fi, p, self_, dt in st[9]:
+                b = base_of.get(fi)
+                if not b:
+                    continue
+                key = (0 if self_ else 1, p)
+                if b not in cur or key < cur[b][0]:
+                    cur[b] = (key, p, (dt or "")[:10])
+            entry = {}
+            for b, (_, p, since) in cur.items():
+                old = dict(zip(pdays, pst.get(sid, {}).get(b, [])))
+                vals = []
+                for d in days:
+                    if d == days[-1] or (since and d >= since):
+                        vals.append(round(p * 1000))
+                    else:
+                        vals.append(old.get(d))
+                entry[b] = vals
+            if entry:
+                res[sid] = entry
+        out[k] = {"giorni": days, "s": res}
+    shutil.rmtree(sdir, ignore_errors=True)
+    os.makedirs(sdir, exist_ok=True)
+    for k, v in out.items():
+        with open(os.path.join(sdir, k + ".json"), "w", encoding="utf-8") as f:
+            json.dump(v, f, separators=(",", ":"))
+    print(f"Storico: {len(out)} riquadri, {n_prev} con dati precedenti")
 
 
 def main():
@@ -210,6 +277,7 @@ def main():
     for k, st in tiles.items():
         with open(os.path.join(tdir, k + ".json"), "w", encoding="utf-8") as f:
             json.dump({"f": fuels, "s": st}, f, ensure_ascii=False, separators=(",", ":"))
+    build_storico(tiles, fuels)
     with open(os.path.join(OUT, "comuni.json"), "w", encoding="utf-8") as f:
         json.dump(sorted([[c, p, round(v[0] / v[2], 4), round(v[1] / v[2], 4)] for (c, p), v in comuni.items()]),
                   f, ensure_ascii=False, separators=(",", ":"))
