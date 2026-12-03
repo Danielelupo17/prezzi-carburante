@@ -1,117 +1,338 @@
 <!DOCTYPE html>
-<html lang="it">
+<html lang="it" data-fuel="diesel">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#14171b">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050505">
 <title>Carburante vicino a me</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <style>
-/* VOICE: utile e asciutto, come il cartello prezzi di un distributore.
-   IDEA: il totem prezzi a bordo strada, cifre grandi su fondo scuro.
-   PICTURE: il prezzo diesel piu' basso vicino a te, enorme, in alto.
-   COLOUR and TYPE: asfalto #14171b, giallo pompa diesel #f5b700, verde benzina #2f9e44; Barlow Condensed per le cifre.
-   LAYOUT: una colonna da telefono; totem in alto, filtri, poi elenco. */
-:root{color-scheme:light dark;--bg:light-dark(#f4f4f1,#0f1114);--card:light-dark(#fff,#1a1e23);--ink:light-dark(#15181c,#eceee9);--mute:light-dark(#5d636b,#9aa1a9);--line:light-dark(#dcdcd6,#2a3037);--acc:#f5b700;--acc-ink:#1a1400;--green:#2f9e44;--warn:light-dark(#b45309,#f59e0b)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* Direzione: "cruscotto notturno". Nero OLED, un solo bagliore che prende il colore
+   del carburante scelto (giallo diesel, verde benzina, blu GPL, ciano metano).
+   Prezzi enormi in Geist, carte a doppia cornice, movimento a molla. */
+:root{
+  color-scheme:dark;
+  --bg:#050505;
+  --ink:#f3f3ef;
+  --mute:rgba(243,243,239,.56);
+  --faint:rgba(243,243,239,.34);
+  --hair:rgba(255,255,255,.08);
+  --hair2:rgba(255,255,255,.14);
+  --shell:rgba(255,255,255,.035);
+  --core:#0c0c0d;
+  --core2:#121214;
+  --acc:#f5b700;--acc-ink:#1a1400;--acc-rgb:245,183,0;
+  --warn:#f59e0b;
+  --spring:cubic-bezier(.32,.72,0,1);
+  --r:1.75rem;
+  --pad:clamp(16px,4vw,40px);
+}
+:root[data-fuel=benzina]{--acc:#3ecf6a;--acc-ink:#03210c;--acc-rgb:62,207,106}
+:root[data-fuel=gpl]{--acc:#5aa9ff;--acc-ink:#04172e;--acc-rgb:90,169,255}
+:root[data-fuel=metano]{--acc:#4fd6d0;--acc-ink:#032523;--acc-rgb:79,214,208}
+
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
-.wrap{max-width:720px;margin:0 auto;padding:0 max(4vw,14px)}
-.num{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
-header.totem{background:#14171b;color:#f1f1ec;padding:18px 0 22px}
-header h1{font:700 26px/1.05 "Barlow Condensed",sans-serif;margin:0 0 4px}
-.src{color:#b8bec5;font-size:14px;margin:0}
-.src b{color:#fff;font-weight:600}
-.board{margin-top:16px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;align-items:stretch}
-.panel{background:#000;border:2px solid #2b3138;border-radius:10px;padding:12px 14px}
-.panel .lbl{font-size:13px;color:#b8bec5}
-.big{font-size:clamp(52px,15vw,84px);line-height:1;color:var(--acc)}
-.big small{font-size:.4em;color:#b8bec5;margin-left:4px}
-.panel .who{font-size:15px;color:#e6e6e0;margin-top:4px}
-.mid{font-size:clamp(30px,8vw,40px);line-height:1.05;color:#f1f1ec}
-.save{color:#7ee08a;font-size:14px;margin-top:6px}
-.empty-board{color:#b8bec5;font-size:15px}
-.ctl{padding:16px 0 6px;display:grid;gap:12px}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.seg{display:flex;flex-wrap:wrap;gap:6px}
-.seg button,.btn{font:600 16px Barlow,sans-serif;min-height:44px;padding:8px 14px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
-.seg button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
-.seg.benz button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff}
-.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-select,input[type=search]{font:16px Barlow,sans-serif;min-height:44px;padding:8px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink)}
-input[type=search]{flex:1 1 200px}
-label.chk{display:flex;gap:8px;align-items:center;min-height:44px}
-label.chk input{width:20px;height:20px;accent-color:var(--acc)}
-.status{font-size:15px;color:var(--mute);margin:6px 0 10px}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased;min-height:100dvh}
+::selection{background:rgba(var(--acc-rgb),.35)}
+.num{font-family:Geist,system-ui,sans-serif;font-variant-numeric:tabular-nums;font-feature-settings:"tnum","ss01";white-space:nowrap;letter-spacing:-.04em}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;letter-spacing:0}
+
+/* Atmosfera: bagliori fissi e grana, mai sul contenuto che scorre */
+.atmo{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+.atmo i{position:absolute;border-radius:50%;filter:blur(90px);opacity:.5;transition:background 1.2s var(--spring)}
+.atmo i:nth-child(1){width:60vmax;height:60vmax;left:-18vmax;top:-30vmax;background:radial-gradient(closest-side,rgba(var(--acc-rgb),.38),transparent)}
+.atmo i:nth-child(2){width:46vmax;height:46vmax;right:-20vmax;top:30vh;background:radial-gradient(closest-side,rgba(var(--acc-rgb),.14),transparent)}
+.grain{position:fixed;inset:0;pointer-events:none;z-index:60;opacity:.035;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+.page{position:relative;z-index:1}
+section,.map,#board{scroll-margin-top:96px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 var(--pad)}
+
+/* Isola di navigazione flottante */
+.island{position:fixed;z-index:40;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px 6px 6px 16px;border-radius:999px;background:rgba(18,18,20,.62);backdrop-filter:blur(24px) saturate(1.4);-webkit-backdrop-filter:blur(24px) saturate(1.4);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px var(--hair),0 20px 40px -20px rgba(0,0,0,.6);width:max-content;max-width:calc(100vw - 24px)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px;letter-spacing:-.01em;white-space:nowrap}
+.brand svg{width:18px;height:18px;color:var(--acc);transition:color .8s var(--spring)}
+.live{display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.05);font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.live .dot{width:6px;height:6px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 0 rgba(var(--acc-rgb),.6);flex:none}
+@media(prefers-reduced-motion:no-preference){.live .dot{animation:pulse 2.4s var(--spring) infinite}}
+@keyframes pulse{70%{box-shadow:0 0 0 7px rgba(var(--acc-rgb),0)}100%{box-shadow:0 0 0 0 rgba(var(--acc-rgb),0)}}
+.burger{position:relative;width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.07);cursor:pointer;flex:none;transition:transform .5s var(--spring),background .5s var(--spring)}
+.burger:hover{background:rgba(255,255,255,.12)}
+.burger:active{transform:scale(.94)}
+.burger i{position:absolute;left:13px;width:14px;height:1.25px;background:var(--ink);border-radius:2px;transition:transform .6s var(--spring)}
+.burger i:nth-child(1){top:16.5px}.burger i:nth-child(2){top:22px}
+.burger[aria-expanded=true] i:nth-child(1){transform:translateY(2.75px) rotate(45deg)}
+.burger[aria-expanded=true] i:nth-child(2){transform:translateY(-2.75px) rotate(-45deg)}
+@media(max-width:520px){.live .txt-long{display:none}}
+
+/* Overlay informazioni */
+.sheet{position:fixed;inset:0;z-index:30;background:rgba(5,5,5,.82);backdrop-filter:blur(40px);-webkit-backdrop-filter:blur(40px);opacity:0;visibility:hidden;transition:opacity .7s var(--spring),visibility 0s linear .7s;overflow-y:auto}
+.sheet.open{opacity:1;visibility:visible;transition:opacity .7s var(--spring),visibility 0s}
+.sheet .wrap{padding-top:120px;padding-bottom:64px;max-width:820px}
+.sheet .st-i{opacity:0;transform:translateY(40px);transition:opacity .8s var(--spring),transform .8s var(--spring)}
+.sheet.open .st-i{opacity:1;transform:none}
+.sheet.open .st-i:nth-child(2){transition-delay:.06s}.sheet.open .st-i:nth-child(3){transition-delay:.12s}.sheet.open .st-i:nth-child(4){transition-delay:.18s}.sheet.open .st-i:nth-child(5){transition-delay:.24s}
+.sheet h2{font-size:clamp(36px,7vw,72px);line-height:.98;letter-spacing:-.045em;font-weight:500;margin:18px 0 32px}
+.sheet p{color:var(--mute);font-size:17px;max-width:60ch;margin:0 0 18px}
+.sheet a{color:var(--ink);text-decoration-color:rgba(var(--acc-rgb),.6);text-underline-offset:4px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:28px 0}
+
+/* Tipografia di sezione */
+.eyebrow{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:5px 12px;font-size:10px;line-height:1.4;text-transform:uppercase;letter-spacing:.2em;font-weight:500;color:var(--mute);background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--hair)}
+.eyebrow b{color:var(--acc);font-weight:600;transition:color .8s var(--spring)}
+.hero{padding:clamp(112px,16vw,168px) 0 clamp(40px,6vw,72px)}
+.hero h1{font-size:clamp(44px,8.4vw,112px);line-height:.92;letter-spacing:-.055em;font-weight:500;margin:22px 0 22px;max-width:12ch}
+.hero h1 em{font-style:normal;color:var(--acc);transition:color .8s var(--spring)}
+.src{color:var(--mute);font-size:15px;max-width:58ch;margin:0}
+.src b{color:var(--ink);font-weight:500}
+
+/* Doppia cornice */
+.shell{background:var(--shell);border-radius:var(--r);padding:6px;box-shadow:inset 0 0 0 1px var(--hair)}
+.core{position:relative;background:linear-gradient(180deg,var(--core2),var(--core));border-radius:calc(var(--r) - 6px);box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 30px 60px -40px rgba(0,0,0,.8);padding:clamp(18px,2.4vw,28px);height:100%}
+
+/* Barra di ricerca */
+.finder{margin-top:36px;max-width:760px}
+.finder .core{display:flex;flex-wrap:wrap;gap:8px;padding:8px;border-radius:999px;align-items:center}
+.finder.shell{border-radius:999px}
+.cta{display:inline-flex;align-items:center;gap:14px;padding:6px 6px 6px 22px;min-height:52px;border-radius:999px;border:0;background:var(--acc);color:var(--acc-ink);font:600 15px Geist,sans-serif;letter-spacing:-.01em;cursor:pointer;text-decoration:none;white-space:nowrap;transition:transform .5s var(--spring),background .8s var(--spring),box-shadow .5s var(--spring);box-shadow:0 10px 30px -12px rgba(var(--acc-rgb),.7),inset 0 1px 0 rgba(255,255,255,.35)}
+.cta:active{transform:scale(.98)}
+.cta .ic{width:40px;height:40px;border-radius:50%;background:rgba(0,0,0,.12);display:grid;place-items:center;transition:transform .6s var(--spring)}
+.cta:hover .ic{transform:translate(3px,-1px) scale(1.06)}
+.cta svg,.ghost svg{width:16px;height:16px}
+.cta.dark{background:rgba(255,255,255,.08);color:var(--ink);box-shadow:inset 0 0 0 1px var(--hair2);min-height:44px;padding-left:16px;font-size:14px}
+.cta.dark .ic{width:32px;height:32px;background:rgba(255,255,255,.08)}
+.searchbox{flex:1 1 220px;display:flex;align-items:center;gap:10px;padding:0 16px;min-height:52px;border-radius:999px;color:var(--mute)}
+.searchbox svg{width:18px;height:18px;flex:none}
+input[type=search]{flex:1;font:400 16px Geist,sans-serif;background:none;border:0;color:var(--ink);min-height:48px;outline:none}
+input[type=search]::placeholder{color:var(--faint)}
+.searchbox:focus-within{background:rgba(255,255,255,.04)}
+
+/* Tabellone: bento asimmetrico */
+.board{margin-top:clamp(28px,4vw,48px);display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px}
+.b-hero{grid-column:span 7}
+.b-side{grid-column:span 5}
+.b-wide{grid-column:1/-1}
+.b-hero .core{display:flex;flex-direction:column;justify-content:space-between;gap:28px;min-height:clamp(300px,30vw,380px);overflow:hidden}
+.b-hero .eyebrow{align-self:flex-start}
+.b-hero .core::after{content:"";position:absolute;right:-20%;bottom:-60%;width:80%;aspect-ratio:1;border-radius:50%;background:radial-gradient(closest-side,rgba(var(--acc-rgb),.22),transparent);pointer-events:none}
+.big{font-size:clamp(76px,13vw,168px);line-height:.82;font-weight:500;color:var(--acc);letter-spacing:-.065em;transition:color .8s var(--spring)}
+.big small{font-size:.2em;color:var(--mute);margin-left:.4em;letter-spacing:0;font-weight:400}
+.who{font-size:17px;font-weight:500;letter-spacing:-.01em}
+.who span{color:var(--mute);font-weight:400}
+.row-end{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px;position:relative;z-index:1}
+.lbl{font-size:12px;color:var(--mute);letter-spacing:.02em}
+.stack{display:grid;gap:12px;grid-template-rows:repeat(var(--n,3),1fr);height:100%}
+.stat .core{display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+.mid{font-size:clamp(34px,4vw,48px);line-height:1;font-weight:500}
+.mid small{font-size:.38em;color:var(--mute);margin-left:4px;letter-spacing:0;font-weight:400}
+.stat .sub{font-size:14px;color:var(--mute)}
+.stat.save .mid{color:var(--acc);transition:color .8s var(--spring)}
+.empty .core{min-height:220px;display:flex;flex-direction:column;justify-content:center;gap:12px}
+.empty p{margin:0;color:var(--mute);font-size:17px;max-width:46ch}
+.empty .t{color:var(--ink);font-size:clamp(22px,3vw,30px);letter-spacing:-.03em;font-weight:500;line-height:1.15}
+.gauge{width:56px;height:56px;color:var(--acc);margin-bottom:6px}
+
+/* Filtri */
+.filters{padding-top:clamp(40px,7vw,96px)}
+.sec-h{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:20px}
+.sec-h h2{font-size:clamp(30px,4.4vw,52px);line-height:1;letter-spacing:-.045em;font-weight:500;margin:14px 0 0}
+.ctl .core{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:22px 28px;align-items:end}
+.fld{display:grid;gap:10px}
+.fld>.lbl{padding-left:4px}
+.f-fuel{grid-column:span 7}.f-mode{grid-column:span 5}
+.f-rad{grid-column:span 4}.f-sort{grid-column:span 4}.f-prem{grid-column:span 4}
+.seg{position:relative;display:flex;padding:4px;border-radius:999px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--hair);gap:2px}
+.seg button{flex:1;position:relative;z-index:1;font:500 15px Geist,sans-serif;min-height:44px;padding:8px 14px;border-radius:999px;border:0;background:none;color:var(--mute);cursor:pointer;white-space:nowrap;transition:color .5s var(--spring),background .5s var(--spring),transform .4s var(--spring)}
+.seg button:hover{color:var(--ink)}
+.seg button:active{transform:scale(.97)}
+.seg button[aria-pressed=true]{background:var(--acc);color:var(--acc-ink);box-shadow:0 6px 20px -10px rgba(var(--acc-rgb),.9),inset 0 1px 0 rgba(255,255,255,.35)}
+.seg.mode button[aria-pressed=true]{background:rgba(255,255,255,.92);color:#0b0b0c;box-shadow:inset 0 1px 0 #fff}
+.sel{position:relative}
+.sel select{appearance:none;-webkit-appearance:none;width:100%;font:500 15px Geist,sans-serif;min-height:52px;padding:8px 44px 8px 18px;border-radius:999px;border:0;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);cursor:pointer;transition:background .5s var(--spring)}
+.sel select:hover{background:rgba(255,255,255,.07)}
+.sel select option{background:#121214}
+.sel svg{position:absolute;right:18px;top:50%;width:14px;height:14px;transform:translateY(-50%);pointer-events:none;color:var(--mute)}
+.tog{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:52px;padding:0 8px 0 18px;border-radius:999px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--hair);cursor:pointer;font-weight:500;font-size:15px}
+.tog input{position:absolute;opacity:0;width:1px;height:1px}
+.tog .sw{width:52px;height:36px;border-radius:999px;background:rgba(255,255,255,.1);position:relative;transition:background .5s var(--spring);flex:none}
+.tog .sw::after{content:"";position:absolute;top:4px;left:4px;width:28px;height:28px;border-radius:50%;background:#f3f3ef;box-shadow:0 2px 6px rgba(0,0,0,.35);transition:transform .55s var(--spring)}
+.tog input:checked+.sw{background:var(--acc)}
+.tog input:checked+.sw::after{transform:translateX(16px)}
+.tog:has(input:focus-visible){outline:2px solid var(--acc);outline-offset:3px}
+button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+.searchbox:has(input:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
+
+/* Risultati */
+.results{padding-top:clamp(40px,7vw,96px);padding-bottom:clamp(48px,8vw,120px)}
+.status{font-size:14px;color:var(--mute);margin:0}
 .status.err{color:var(--warn)}
-ol.list{list-style:none;margin:0 0 28px;padding:0;display:grid;gap:10px}
-.st{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
-.st.best{border:2px solid var(--acc)}
-.st h3{margin:0;font-size:17px;line-height:1.25}
-.st .addr{color:var(--mute);font-size:14px}
-.st .price{grid-row:1/3;grid-column:2;text-align:right;font-size:34px;line-height:1}
-.st .price span{display:block;font:500 13px Barlow,sans-serif;color:var(--mute)}
-.meta{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--mute);align-items:center}
-.meta .old{color:var(--warn)}
-.meta a{color:var(--ink);font-weight:600;margin-left:auto;padding:10px 0}
-.others{grid-column:1/-1;font-size:14px;color:var(--mute)}
-.map{height:min(52vh,420px);border-radius:12px;border:1px solid var(--line);margin:0 0 14px;z-index:0;background:var(--card)}
-.map[hidden]{display:none}
-.pin{background:#fff;color:#15181c;border:2px solid #15181c;border-radius:8px;padding:1px 5px;font:700 14px/1.2 "Barlow Condensed",sans-serif;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.35);transform:translate(-50%,-100%);display:inline-block;position:relative}
-.pin::after{content:"";position:absolute;left:50%;bottom:-6px;margin-left:-5px;border:5px solid transparent;border-top-color:#15181c;border-bottom:0}
-.pin.lo{background:#2f9e44;border-color:#1d6b2c;color:#fff}.pin.lo::after{border-top-color:#1d6b2c}
-.pin.hi{background:#e9e9e4;color:#666}
-.pin.best{background:var(--acc);border-color:#15181c;color:#1a1400;font-size:16px;z-index:1000}
-.me{width:16px;height:16px;border-radius:50%;background:#1c7ed6;border:3px solid #fff;box-shadow:0 0 0 2px #1c7ed6}
+.grid-res{display:grid;gap:20px}
+body.has-map .grid-res{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.mapcol{display:none}
+body.has-map .mapcol{display:block}
+.mapcol .shell{position:sticky;top:96px}
+.map{height:min(72vh,640px);border-radius:calc(var(--r) - 6px);z-index:0;background:#0c0c0d;overflow:hidden}
+.map[hidden]{display:block}
+
+ol.list{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.st{--r:1.5rem}
+.st .core{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 16px;align-items:start;padding:20px 20px 16px}
+.st .rk{font-size:12px;color:var(--faint);padding-top:4px;width:22px}
+.st h3{margin:0;font-size:17px;line-height:1.25;font-weight:500;letter-spacing:-.015em}
+.st h3 span{color:var(--mute);font-weight:400}
+.st .addr{grid-column:2;color:var(--mute);font-size:14px}
+.st .price{grid-row:1/3;grid-column:3;text-align:right;font-size:clamp(34px,4vw,42px);line-height:.95;font-weight:500}
+.st .price span{display:block;font:500 11px "Geist Mono",monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-top:8px}
+.st.best .price{color:var(--acc)}
+.st.best .shell,.st.best{box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.45);background:rgba(var(--acc-rgb),.06)}
+.st h3 .tag{color:var(--acc-ink)}
+.tag{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;font-size:10px;text-transform:uppercase;letter-spacing:.16em;font-weight:600;background:var(--acc);color:var(--acc-ink);margin-left:8px;vertical-align:2px}
+.meta{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:14px;border-top:1px dashed rgba(255,255,255,.07)}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.04)}
+.chip svg{width:14px;height:14px}
+.chip.km{color:var(--ink);font-weight:500}
+.chip.old{color:var(--warn);background:rgba(245,158,11,.08)}
+.acts{margin-left:auto;display:flex;gap:6px}
+.ghost{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;border:0;background:none;color:var(--mute);font:500 14px Geist,sans-serif;cursor:pointer;transition:color .5s var(--spring),background .5s var(--spring)}
+.ghost:hover{color:var(--ink);background:rgba(255,255,255,.05)}
+
+/* Mappa scura e pin */
+.leaflet-container{background:#0c0c0d;font-family:Geist,sans-serif}
+.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.35)}
+.leaflet-bar{border:0!important;box-shadow:0 0 0 1px var(--hair2)!important;border-radius:14px!important;overflow:hidden}
+.leaflet-bar a{background:rgba(18,18,20,.9)!important;color:var(--ink)!important;border-bottom:1px solid var(--hair)!important;width:36px!important;height:36px!important;line-height:36px!important}
+.leaflet-control-attribution{background:rgba(5,5,5,.6)!important;color:var(--faint)!important;border-radius:8px 0 0 0}
+.leaflet-control-attribution a{color:var(--mute)!important}
+.pin{background:#151517;color:#f3f3ef;border-radius:999px;padding:3px 9px;font:600 13px/1.3 Geist,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.02em;white-space:nowrap;box-shadow:0 0 0 1px rgba(255,255,255,.16),0 8px 18px -6px rgba(0,0,0,.7);transform:translate(-50%,calc(-100% - 6px));display:inline-block;position:relative}
+.pin::after{content:"";position:absolute;left:50%;bottom:-5px;margin-left:-4px;width:8px;height:8px;background:inherit;transform:rotate(45deg);border-radius:0 0 2px 0;box-shadow:1px 1px 0 rgba(255,255,255,.12)}
+.pin.lo{background:#0f2a1a;color:#7ee2a0;box-shadow:0 0 0 1px rgba(126,226,160,.35),0 8px 18px -6px rgba(0,0,0,.7)}
+.pin.hi{background:#111;color:rgba(243,243,239,.45)}
+.pin.best{background:var(--acc);color:var(--acc-ink);font-size:15px;padding:4px 11px;box-shadow:0 0 0 4px rgba(var(--acc-rgb),.25),0 10px 24px -6px rgba(var(--acc-rgb),.6)}
+.me{width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgba(255,255,255,.18),0 0 0 10px rgba(255,255,255,.06)}
 .leaflet-div-icon{background:none;border:0}
-.leaflet-popup-content{font:15px/1.4 Barlow,sans-serif;margin:10px 12px}
-.leaflet-popup-content b{font-size:16px}
-.st .onmap{background:none;border:0;color:var(--ink);font:600 14px Barlow,sans-serif;padding:10px 0;cursor:pointer;text-decoration:underline}
-footer{color:var(--mute);font-size:14px;padding:4px 0 32px}
-footer a{color:inherit}
-@media(max-width:420px){.board{grid-template-columns:1fr}}
-@media(prefers-reduced-motion:no-preference){.st{animation:in .25s ease-out both}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
+.leaflet-popup-content-wrapper{background:#121214;color:var(--ink);border-radius:18px;box-shadow:0 0 0 1px var(--hair2),0 24px 48px -16px rgba(0,0,0,.8)}
+.leaflet-popup-tip{background:#121214}
+.leaflet-popup-content{font:14px/1.5 Geist,sans-serif;margin:14px 16px}
+.leaflet-popup-content b{font-size:15px;font-weight:600}
+.leaflet-popup-content a{color:var(--acc)}
+.leaflet-container a.leaflet-popup-close-button{color:var(--mute)}
+
+footer{padding-bottom:64px;color:var(--faint);font-size:13px}
+footer .core{display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-between;align-items:center;padding:18px 24px;border-radius:calc(var(--r) - 6px)}
+footer a{color:var(--mute);text-underline-offset:3px}
+
+/* Entrate in scena */
+.rv{opacity:0;transform:translateY(48px);filter:blur(8px);transition:opacity .9s var(--spring),transform .9s var(--spring),filter .9s var(--spring)}
+.rv.in{opacity:1;transform:none;filter:none}
+@media(prefers-reduced-motion:reduce){.rv{opacity:1;transform:none;filter:none;transition:none}*{transition-duration:.01ms!important;animation:none!important}}
+
+/* Tablet */
+@media(max-width:1023px){
+  body.has-map .grid-res{grid-template-columns:1fr}
+  body.has-map .mapcol{order:-1}
+  .mapcol .shell{position:static}
+  .map{height:min(56vh,440px)}
+}
+/* Telefono */
+@media(max-width:767px){
+  :root{--r:1.5rem}
+  .b-hero,.b-side,.f-fuel,.f-mode,.f-rad,.f-sort,.f-prem{grid-column:1/-1}
+  .board{gap:10px}
+  .stack{grid-template-rows:none;grid-template-columns:1fr 1fr;gap:10px}
+  .stack .stat:last-child:nth-child(odd){grid-column:1/-1}
+  .b-hero .core{min-height:0;gap:22px}
+  .finder.shell,.finder .core{border-radius:2rem}
+  .finder .core{flex-direction:column;align-items:stretch}
+  .finder .cta{justify-content:space-between}
+  .searchbox{flex:0 0 auto}
+  .ctl .core{gap:18px}
+  .seg button{padding:8px 8px;font-size:14px}
+  .st .core{grid-template-columns:minmax(0,1fr) auto;padding:16px 16px 12px}
+  .st .rk{display:none}
+  .st .addr{grid-column:1}
+  .st .price{grid-column:2}
+  .acts{margin-left:0;width:100%;justify-content:space-between}
+  .mid{font-size:30px}
+}
 </style>
 </head>
 <body>
-<header class="totem"><div class="wrap">
-  <h1>Prezzi carburante vicino a te</h1>
-  <p class="src" id="src">Dati ufficiali del Ministero delle Imprese e del Made in Italy. Caricamento…</p>
-  <div class="board" id="board"><div class="panel empty-board">Premi “Usa la mia posizione” per vedere i distributori intorno a te.</div></div>
+<div class="atmo" aria-hidden="true"><i></i><i></i></div>
+<div class="grain" aria-hidden="true"></div>
+
+<nav class="island" aria-label="Principale">
+  <span class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16M3 21h13M4 10h11M15 8l3 2v8a1.5 1.5 0 0 0 3 0V9l-3-3"/></svg>Carburante</span>
+  <span class="live" id="live"><span class="dot"></span><span id="liveTxt">Dati MIMIT</span></span>
+  <button class="burger" id="burger" aria-expanded="false" aria-controls="sheet" aria-label="Informazioni"><i></i><i></i></button>
+</nav>
+
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Informazioni sui dati">
+  <div class="wrap">
+    <span class="eyebrow st-i">Come funziona</span>
+    <h2 class="st-i">Prezzi ufficiali, letti ogni 30 minuti.</h2>
+    <p class="st-i">I prezzi vengono dal servizio in tempo reale dell'Osservatorio prezzi carburanti del Ministero delle Imprese e del Made in Italy. Se il servizio non risponde, l'app usa il file giornaliero con i prezzi in vigore alle 8:00.</p>
+    <div class="facts st-i">
+      <div class="shell"><div class="core"><div class="lbl">Per ogni distributore</div><p style="margin:8px 0 0;color:var(--ink)">La data in cui il gestore ha comunicato il prezzo. In arancione se ha più di 7 giorni.</p></div></div>
+      <div class="shell"><div class="core"><div class="lbl">Premium</div><p style="margin:8px 0 0;color:var(--ink)">Aggiunge gasolio e benzine speciali: Blue Diesel, HVO, V-Power e simili.</p></div></div>
+    </div>
+    <p class="st-i">Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> (licenza IODL 2.0). Sito ufficiale: <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.</p>
+  </div>
+</div>
+
+<div class="page">
+<header class="hero"><div class="wrap">
+  <span class="eyebrow rv"><b>●</b> Dati ufficiali MIMIT</span>
+  <h1 class="rv">Il pieno più <em>economico</em>, vicino a te.</h1>
+  <p class="src rv" id="src">Caricamento dei dati…</p>
+
+  <div class="finder shell rv"><div class="core">
+    <button class="cta" id="gps">Usa la mia posizione<span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></span></button>
+    <label class="searchbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+      <input type="search" id="q" list="comuni" placeholder="oppure cerca un comune" autocomplete="off" aria-label="Cerca un comune"></label>
+    <datalist id="comuni"></datalist>
+  </div></div>
+
+  <div class="board" id="board"></div>
 </div></header>
 
-<main class="wrap">
-  <div class="ctl">
-    <div class="row">
-      <button class="btn pri" id="gps">Usa la mia posizione</button>
-      <input type="search" id="q" list="comuni" placeholder="oppure cerca un comune" autocomplete="off" aria-label="Cerca un comune">
-      <datalist id="comuni"></datalist>
+<main>
+  <section class="filters wrap" aria-labelledby="h-filt">
+    <div class="sec-h rv"><div><span class="eyebrow">Filtri</span><h2 id="h-filt">Cosa cerchi</h2></div></div>
+    <div class="ctl shell rv"><div class="core">
+      <div class="fld f-fuel"><span class="lbl">Carburante</span>
+        <div class="seg" id="fuel" role="group" aria-label="Carburante">
+          <button data-v="diesel">Diesel</button><button data-v="benzina">Benzina</button><button data-v="gpl">GPL</button><button data-v="metano">Metano</button>
+        </div></div>
+      <div class="fld f-mode"><span class="lbl">Rifornimento</span>
+        <div class="seg mode" id="mode" role="group" aria-label="Modalità">
+          <button data-v="self">Self</button><button data-v="serv">Servito</button><button data-v="any">Entrambi</button>
+        </div></div>
+      <div class="fld f-rad"><span class="lbl">Raggio</span>
+        <div class="sel"><select id="radius" aria-label="Raggio"><option value="3">Entro 3 km</option><option value="5">Entro 5 km</option><option value="10">Entro 10 km</option><option value="20">Entro 20 km</option></select><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
+      <div class="fld f-sort"><span class="lbl">Ordine</span>
+        <div class="sel"><select id="sort" aria-label="Ordina"><option value="price">Per prezzo</option><option value="dist">Per distanza</option></select><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
+      <div class="fld f-prem"><span class="lbl">Carburanti speciali</span>
+        <label class="tog">Includi premium<input type="checkbox" id="prem"><span class="sw" aria-hidden="true"></span></label></div>
+    </div></div>
+  </section>
+
+  <section class="results wrap" aria-labelledby="h-res">
+    <div class="sec-h rv"><div><span class="eyebrow">Risultati</span><h2 id="h-res">Distributori intorno</h2></div><p class="status" id="status" aria-live="polite"></p></div>
+    <div class="grid-res">
+      <ol class="list" id="list"></ol>
+      <div class="mapcol"><div class="shell"><div class="map" id="map" hidden aria-label="Mappa dei distributori"></div></div></div>
     </div>
-    <div class="seg" id="fuel" role="group" aria-label="Carburante">
-      <button data-v="diesel">Diesel</button><button data-v="benzina">Benzina</button><button data-v="gpl">GPL</button><button data-v="metano">Metano</button>
-    </div>
-    <div class="row">
-      <div class="seg" id="mode" role="group" aria-label="Modalità">
-        <button data-v="self">Self</button><button data-v="serv">Servito</button><button data-v="any">Entrambi</button>
-      </div>
-    </div>
-    <div class="row">
-      <select id="radius" aria-label="Raggio"><option value="3">Entro 3 km</option><option value="5">Entro 5 km</option><option value="10">Entro 10 km</option><option value="20">Entro 20 km</option></select>
-      <select id="sort" aria-label="Ordina"><option value="price">Ordina per prezzo</option><option value="dist">Ordina per distanza</option></select>
-      <label class="chk"><input type="checkbox" id="prem"> Includi premium</label>
-    </div>
-  </div>
-  <p class="status" id="status" aria-live="polite"></p>
-  <div class="map" id="map" hidden aria-label="Mappa dei distributori"></div>
-  <ol class="list" id="list"></ol>
-  <footer>
-    Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> (licenza IODL 2.0). I prezzi vengono letti ogni 30 minuti dal servizio in tempo reale del Ministero; se non risponde, l'app usa il file giornaliero con i prezzi delle 8:00. Ogni distributore mostra quando il gestore ha comunicato il prezzo. Sito ufficiale: <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.
-  </footer>
+  </section>
+
+  <footer class="wrap"><div class="shell"><div class="core">
+    <span>Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> · licenza IODL 2.0</span>
+    <span>Mappa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></span>
+  </div></div></footer>
 </main>
+</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script>
@@ -126,6 +347,16 @@ const S = { fuel: store.get('fuel', 'diesel'), mode: store.get('mode', 'self'), 
 let meta = null, comuni = null;
 const tileCache = new Map();
 
+// Icone a tratto sottile
+const IC = {
+  arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.1-7-11.5a7 7 0 0 1 14 0C19 14.9 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  map: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-5 2v14l5-2 6 2 5-2V4l-5 2-6-2ZM9 4v14M15 6v14"/></svg>',
+  road: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true"><path d="M7 3 4 21M17 3l3 18M12 4v2M12 10v3M12 17v3"/></svg>',
+  gauge: '<svg class="gauge" viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" aria-hidden="true"><path d="M10 40a20 20 0 1 1 36 0"/><path d="M28 36 38 22" stroke-width="1.5"/><circle cx="28" cy="36" r="2.5" fill="currentColor"/><path d="M14 30h3M28 14v3M42 30h-3M18 19l2 2M38 19l-2 2" opacity=".5"/></svg>',
+};
+
 // Classificazione dei nomi carburante del MIMIT
 const FUEL = {
   diesel:  { base: n => n === 'gasolio', prem: n => /gasolio|diesel|hvo/.test(n) && !/riscald|agricol|marin/.test(n), label: 'Diesel' },
@@ -134,10 +365,19 @@ const FUEL = {
   metano:  { base: n => n === 'metano', prem: n => /metano|l-gnc|gnc/.test(n), label: 'Metano' },
 };
 
+// Entrata in scena degli elementi quando arrivano nella finestra
+const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => {
+  for (const e of es) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target) }
+}, { rootMargin: '0px 0px -6% 0px' }) : null;
+function reveal(root) {
+  for (const el of (root || document).querySelectorAll('.rv:not(.in)')) io ? io.observe(el) : el.classList.add('in');
+}
+
 function setSeg(id, val) { for (const b of $(id).querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.v === val) }
 function status(t, err) { $('status').textContent = t; $('status').className = 'status' + (err ? ' err' : '') }
 function fmtDate(iso) { if (!iso) return ''; const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?/.exec(iso); return m ? `${m[3]}/${m[2]}/${m[1]}${m[4] ? ' ' + m[4] : ''}` : iso }
 function dayDiff(a, b) { const p = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s); return m ? Date.UTC(+m[1], m[2] - 1, +m[3]) : NaN }; return Math.round((p(b) - p(a)) / 864e5) }
+const navUrl = s => `https://www.google.com/maps/dir/?api=1&destination=${s[6]},${s[7]}`;
 
 function dist(a, b, c, d) {
   const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
@@ -146,16 +386,24 @@ function dist(a, b, c, d) {
 
 async function getJSON(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status + ' ' + url); return r.json() }
 
+function emptyBoard(title, text) {
+  $('board').innerHTML = `<article class="shell empty b-wide rv"><div class="core">${IC.gauge}<div class="t">${title}</div><p>${text}</p></div></article>`;
+  reveal($('board'));
+}
+
 async function loadMeta() {
   try {
     meta = await getJSON('data/meta.json');
     const gen = new Date(meta.generato);
     const t = d => esc(d.toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }));
     $('src').innerHTML = meta.tempo_reale
-      ? `Dati ufficiali MIMIT in tempo reale · aggiornati il <b>${t(new Date(meta.tempo_reale))}</b> · ogni prezzo riporta quando il gestore l'ha comunicato`
-      : `Dati ufficiali MIMIT · estrazione del <b>${esc(fmtDate(meta.estrazione))}</b> (prezzi in vigore alle 8:00) · scaricati il ${t(gen)}`;
+      ? `Prezzi in tempo reale dal Ministero delle Imprese e del Made in Italy, aggiornati il <b>${t(new Date(meta.tempo_reale))}</b>. Ogni prezzo riporta quando il gestore l'ha comunicato.`
+      : `Dati ufficiali del Ministero delle Imprese e del Made in Italy: estrazione del <b>${esc(fmtDate(meta.estrazione))}</b> (prezzi in vigore alle 8:00), scaricati il ${t(gen)}.`;
+    const at = new Date(meta.tempo_reale || meta.generato);
+    $('liveTxt').innerHTML = `${meta.tempo_reale ? 'Live' : 'Giornaliero'}<span class="txt-long"> · ${esc(at.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }))}</span>`;
   } catch (e) {
     $('src').textContent = 'Dati non trovati: esegui prima scripts/build.py (vedi LEGGIMI).';
+    $('liveTxt').textContent = 'Dati assenti';
     status('Impossibile leggere data/meta.json.', true);
   }
 }
@@ -179,14 +427,15 @@ let map = null, layer = null;
 const markers = new Map();
 function drawMap(rows, cheap, lat, lng, R) {
   if (!window.L) return;
-  const el = $('map'); el.hidden = false;
+  const el = $('map'); el.hidden = false; document.body.classList.add('has-map');
   if (!map) {
     map = L.map(el, { zoomControl: true, attributionControl: true, zoomSnap: 0.25 });
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
     layer = L.layerGroup().addTo(map);
   }
   layer.clearLayers(); markers.clear();
-  L.circle([lat, lng], { radius: R * 1000, color: '#1c7ed6', weight: 1, fillOpacity: .04, interactive: false }).addTo(layer);
+  const acc = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#f5b700';
+  L.circle([lat, lng], { radius: R * 1000, color: acc, weight: 1, opacity: .5, dashArray: '4 6', fillColor: acc, fillOpacity: .035, interactive: false }).addTo(layer);
   L.marker([lat, lng], { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }), interactive: false, zIndexOffset: -100 }).addTo(layer);
   const ps = rows.map(r => r.p).sort((a, b) => a - b);
   const lo = ps[Math.floor(ps.length / 3)], hi = ps[Math.floor(ps.length * 2 / 3)];
@@ -196,7 +445,7 @@ function drawMap(rows, cheap, lat, lng, R) {
     const m = L.marker([s[6], s[7]], {
       icon: L.divIcon({ className: '', html: `<div class="pin ${cls}">${eur(r.p)}</div>`, iconSize: [0, 0], iconAnchor: [0, 0] }),
       zIndexOffset: r === cheap ? 1000 : cls === 'lo' ? 500 : 0, title: (s[2] || '') + ' ' + eur(r.p),
-    }).bindPopup(`<b>${esc(s[2] || 'Distributore')}</b> · ${esc(s[1])}<br>${eur(r.p)} €/l ${r.self ? 'self' : 'servito'} · ${esc(km(r.d))}<br><small>comunicato il ${esc(fmtDate(r.dt))}</small><br><a href="https://www.google.com/maps/dir/?api=1&destination=${s[6]},${s[7]}" target="_blank" rel="noopener">Portami qui</a>`);
+    }).bindPopup(`<b>${esc(s[2] || 'Distributore')}</b> · ${esc(s[1])}<br>${eur(r.p)} €/l ${r.self ? 'self' : 'servito'} · ${esc(km(r.d))}<br><small>comunicato il ${esc(fmtDate(r.dt))}</small><br><a href="${navUrl(s)}" target="_blank" rel="noopener">Portami qui</a>`);
     m.addTo(layer); markers.set(String(s[0]), m);
   }
   map.invalidateSize();
@@ -206,9 +455,10 @@ function drawMap(rows, cheap, lat, lng, R) {
 async function render() {
   for (const k of ['fuel', 'mode', 'radius', 'sort', 'prem']) store.set(k, S[k]);
   setSeg('fuel', S.fuel); setSeg('mode', S.mode);
-  $('fuel').classList.toggle('benz', S.fuel === 'benzina');
+  document.documentElement.dataset.fuel = S.fuel;
   $('radius').value = S.radius; $('sort').value = S.sort; $('prem').checked = S.prem;
-  if (!S.pos || !meta) return;
+  if (!meta) return;
+  if (!S.pos) { emptyBoard('Dove sei?', 'Premi “Usa la mia posizione” o cerca un comune: ti mostro il prezzo più basso, la media della zona e quanto risparmi su un pieno.'); return }
   const [lat, lng] = S.pos, R = +S.radius, F = FUEL[S.fuel];
   status('Cerco i distributori…');
   const tiles = await tilesFor(lat, lng, R);
@@ -217,7 +467,7 @@ async function render() {
     const names = t.f.map(n => n.toLowerCase().trim());
     for (const s of t.s) {
       const d = dist(lat, lng, s[6], s[7]); if (d > R) continue;
-      let best = null; const extra = [];
+      let best = null;
       for (const [fi, p, self, dt] of s[9]) {
         const n = names[fi];
         if (S.mode === 'self' && !self) continue;
@@ -226,8 +476,6 @@ async function render() {
         if (!isBase && !(S.prem && F.prem(n))) { continue }
         if (!best || p < best.p) best = { p, self, dt, name: t.f[fi] };
       }
-      // prezzo base dell'altro tipo, come informazione
-      for (const [fi, p, self] of s[9]) if (F.base(names[fi]) && best && self !== best.self && S.mode === 'any') extra.push(p);
       if (best) rows.push({ s, d, ...best });
     }
   }
@@ -235,7 +483,7 @@ async function render() {
   const where = S.place ? ` da ${S.place}` : '';
   if (!rows.length) {
     $('list').innerHTML = '';
-    $('board').innerHTML = `<div class="panel empty-board">Nessun distributore con ${esc(F.label)} ${S.mode === 'self' ? 'self ' : S.mode === 'serv' ? 'servito ' : ''}entro ${R} km${esc(where)}. Prova ad allargare il raggio.</div>`;
+    emptyBoard('Nessun distributore qui.', `Nessun distributore con ${esc(F.label)} ${S.mode === 'self' ? 'self ' : S.mode === 'serv' ? 'servito ' : ''}entro ${R} km${esc(where)}. Prova ad allargare il raggio.`);
     status('');
     if (map) { layer.clearLayers(); }
     return;
@@ -244,28 +492,37 @@ async function render() {
   const near = rows.reduce((m, r) => r.d < m.d ? r : m, rows[0]);
   const avg = rows.reduce((t, r) => t + r.p, 0) / rows.length;
   const save = (avg - cheap.p) * 50;
+  const stats = [
+    `<article class="shell stat"><div class="core"><span class="lbl">Media su ${rows.length} distributori</span><div><div class="mid num">${eur(avg)}<small>€/l</small></div></div></div></article>`,
+    `<article class="shell stat"><div class="core"><span class="lbl">Il più vicino · ${esc(km(near.d))}</span><div><div class="mid num">${eur(near.p)}<small>€/l</small></div><div class="sub">${esc(near.s[2] || near.s[1])}</div></div></div></article>`,
+  ];
+  if (save >= 0.5) stats.push(`<article class="shell stat save"><div class="core"><span class="lbl">Risparmio su un pieno da 50 l</span><div><div class="mid num">${save.toFixed(2).replace('.', ',')}<small>€</small></div><div class="sub">rispetto alla media della zona</div></div></div></article>`);
   $('board').innerHTML = `
-    <div class="panel"><div class="lbl">Prezzo più basso · ${esc(F.label)} entro ${R} km</div>
+    <article class="shell b-hero rv"><div class="core">
+      <span class="eyebrow">Più basso · <b>${esc(F.label)}</b> · ${R} km</span>
       <div class="big num">${eur(cheap.p)}<small>€/l</small></div>
-      <div class="who">${esc(cheap.s[2] || cheap.s[1])} · ${esc(km(cheap.d))}</div></div>
-    <div class="panel"><div class="lbl">Media su ${rows.length} distributori</div>
-      <div class="mid num">${eur(avg)} €</div>
-      <div class="lbl" style="margin-top:8px">Il più vicino</div><div class="mid num" style="font-size:26px">${eur(near.p)} € · ${esc(km(near.d))}</div>
-      ${save >= 0.5 ? `<div class="save">Un pieno da 50 l al più economico: ${save.toFixed(2).replace('.', ',')} € in meno della media</div>` : ''}</div>`;
+      <div class="row-end"><div class="who">${esc(cheap.s[2] || cheap.s[1])}<br><span>${esc(cheap.s[4] || cheap.s[1])} · ${esc(km(cheap.d))}</span></div>
+        <a class="cta" href="${navUrl(cheap.s)}" target="_blank" rel="noopener">Portami qui<span class="ic">${IC.arrow}</span></a></div>
+    </div></article>
+    <div class="b-side rv"><div class="stack" style="--n:${stats.length}">${stats.join('')}</div></div>`;
   drawMap(rows, cheap, lat, lng, R);
   const estr = meta.tempo_reale ? new Date(meta.tempo_reale).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }) : meta.estrazione;
-  $('list').innerHTML = rows.slice(0, 80).map(r => {
+  $('list').innerHTML = rows.slice(0, 80).map((r, i) => {
     const s = r.s, age = dayDiff(r.dt, estr), old = age > 7;
-    const nav = `https://www.google.com/maps/dir/?api=1&destination=${s[6]},${s[7]}`;
-    return `<li class="st${r === cheap ? ' best' : ''}">
-      <h3>${esc(s[2] || 'Distributore')} · ${esc(s[1])}</h3>
+    return `<li class="shell st${r === cheap ? ' best' : ''} rv"><div class="core">
+      <span class="rk mono">${String(i + 1).padStart(2, '0')}</span>
+      <h3>${esc(s[2] || 'Distributore')} <span>· ${esc(s[1])}</span>${r === cheap ? '<span class="tag">Più basso</span>' : ''}</h3>
       <div class="price num">${eur(r.p)}<span>${r.self ? 'self' : 'servito'}${r.name.toLowerCase() !== S.fuel && !FUEL[S.fuel].base(r.name.toLowerCase()) ? ' · ' + esc(r.name) : ''}</span></div>
-      <div class="addr">${s[3] ? esc(s[3]) + ', ' + esc(s[4]) + ' (' + esc(s[5]) + ')' : 'Indirizzo non disponibile'}${s[8] ? ' · autostradale' : ''}</div>
-      <div class="meta"><span class="num" style="font-size:17px;color:var(--ink)">${esc(km(r.d))}</span>
-        <span class="${old ? 'old' : ''}">prezzo comunicato il ${esc(fmtDate(r.dt))}${old ? ` (${age} giorni prima)` : ''}</span>
-        <button class="onmap" data-id="${esc(s[0])}">Sulla mappa</button><a href="${nav}" target="_blank" rel="noopener">Portami qui</a></div>
-    </li>`;
+      <div class="addr">${s[3] ? esc(s[3]) + ', ' + esc(s[4]) + ' (' + esc(s[5]) + ')' : 'Indirizzo non disponibile'}</div>
+      <div class="meta">
+        <span class="chip km">${IC.pin}${esc(km(r.d))}</span>
+        <span class="chip${old ? ' old' : ''}">${IC.clock}${esc(fmtDate(r.dt))}${old ? ` · ${age} giorni fa` : ''}</span>
+        ${s[8] ? `<span class="chip">${IC.road}autostradale</span>` : ''}
+        <span class="acts"><button class="ghost onmap" data-id="${esc(s[0])}">${IC.map}Sulla mappa</button><a class="cta dark" href="${navUrl(s)}" target="_blank" rel="noopener">Portami qui<span class="ic">${IC.arrow}</span></a></span>
+      </div>
+    </div></li>`;
   }).join('');
+  reveal($('board')); reveal($('list'));
   status(`${rows.length} distributori entro ${R} km${where}${rows.length > 80 ? ', mostro i primi 80' : ''}.`);
 }
 
@@ -284,6 +541,16 @@ async function loadComuni() {
   try { comuni = await getJSON('data/comuni.json') } catch { comuni = [] ; return }
   $('comuni').innerHTML = comuni.map(c => `<option value="${esc(c[0] + ' (' + c[1] + ')')}">`).join('');
 }
+
+// Pannello informazioni
+function sheet(open) {
+  $('sheet').classList.toggle('open', open);
+  $('burger').setAttribute('aria-expanded', open);
+  document.body.style.overflow = open ? 'hidden' : '';
+}
+$('burger').addEventListener('click', () => sheet($('burger').getAttribute('aria-expanded') !== 'true'));
+$('sheet').addEventListener('click', e => { if (e.target === $('sheet') || e.target.classList.contains('wrap')) sheet(false) });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') sheet(false) });
 
 $('gps').addEventListener('click', locate);
 $('list').addEventListener('click', e => {
@@ -306,6 +573,7 @@ $('radius').addEventListener('change', e => { S.radius = e.target.value; render(
 $('sort').addEventListener('change', e => { S.sort = e.target.value; render() });
 $('prem').addEventListener('change', e => { S.prem = e.target.checked; render() });
 
+reveal();
 loadMeta().then(async () => {
   render();
   try {
