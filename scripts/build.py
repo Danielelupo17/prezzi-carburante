@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 
 URL_ANAG = "https://www.mimit.gov.it/images/exportCSV/anagrafica_impianti_attivi.csv"
 URL_PREZZI = "https://www.mimit.gov.it/images/exportCSV/prezzo_alle_8.csv"
+API = "https://carburanti.mise.gov.it/ospzApi"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site", "data")
 
@@ -56,6 +57,45 @@ def read_csv(text):
     return estr, rows
 
 
+def api(path, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(API + path, data=data, method="POST" if data else "GET",
+                                 headers={"User-Agent": UA, "Content-Type": "application/json", "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def fetch_live():
+    """Prezzi in tempo reale da Osservaprezzi, regione per regione.
+    Restituisce {id: {"name","brand","lat","lng","ts","fuels":[(nome, prezzo, self)]}}."""
+    import time
+    regions = [r["id"] for r in api("/registry/region").get("results", [])]
+    out = {}
+    for rid in regions:
+        res = None
+        for attempt in range(3):
+            try:
+                res = api("/search/area", {"region": int(rid)}).get("results", [])
+                break
+            except Exception as e:
+                print(f"  regione {rid}: tentativo {attempt + 1} fallito ({e})", file=sys.stderr)
+                time.sleep(5)
+        if res is None:
+            continue
+        for st in res:
+            ts = (st.get("insertDate") or "")[:16].replace("T", " ")
+            loc = st.get("location") or {}
+            out[str(st["id"])] = {
+                "name": st.get("name") or "", "brand": st.get("brand") or "",
+                "lat": loc.get("lat"), "lng": loc.get("lng"), "ts": ts,
+                "fuels": [(f["name"], f["price"], 1 if f.get("isSelf") else 0)
+                          for f in st.get("fuels", []) if f.get("price")],
+            }
+        print(f"  regione {rid}: {len(res)} distributori")
+        time.sleep(1)
+    return out
+
+
 def num(v):
     try:
         return float(v.replace(",", "."))
@@ -76,6 +116,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--anagrafica")
     ap.add_argument("--prezzi")
+    ap.add_argument("--live", action="store_true", help="sovrapponi i prezzi in tempo reale di Osservaprezzi")
     a = ap.parse_args()
 
     raw_a = open(a.anagrafica, "rb").read() if a.anagrafica else download(URL_ANAG)
@@ -102,7 +143,31 @@ def main():
             fuels.append(name)
         by_id[sid].append([fuel_idx[name], round(p, 3), 1 if g(r, "isself") == "1" else 0, iso_dt(g(r, "dtcomu"))])
 
+    live, live_at = {}, None
+    if a.live:
+        try:
+            live = fetch_live()
+            live_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        except Exception as e:
+            print(f"Tempo reale non disponibile, uso solo il CSV: {e}", file=sys.stderr)
+        if len(live) < 5000:
+            print(f"Tempo reale incompleto ({len(live)} distributori): uso solo il CSV", file=sys.stderr)
+            live, live_at = {}, None
+
+    def fi(name):
+        if name not in fuel_idx:
+            fuel_idx[name] = len(fuels)
+            fuels.append(name)
+        return fuel_idx[name]
+
+    n_live = 0
+    for sid, L in live.items():
+        if L["fuels"]:
+            by_id[sid] = [[fi(nm), round(p, 3), sf, L["ts"]] for nm, p, sf in L["fuels"]]
+            n_live += 1
+
     tiles = defaultdict(list)
+    seen = set()
     comuni = defaultdict(lambda: [0.0, 0.0, 0])
     n = 0
     for r in anag:
@@ -119,8 +184,21 @@ def main():
             round(lat, 6), round(lng, 6), 1 if "auto" in g(r, "tipo impianto").lower() else 0,
             by_id[sid],
         ])
+        seen.add(sid)
         c = comuni[(com, prov)]
         c[0] += lat; c[1] += lng; c[2] += 1
+        n += 1
+
+    # distributori presenti solo nel tempo reale (es. nuovi, non ancora nel CSV)
+    for sid, L in live.items():
+        if sid in seen or not L["fuels"] or L["lat"] is None or L["lng"] is None:
+            continue
+        lat, lng = float(L["lat"]), float(L["lng"])
+        if not (35 < lat < 48 and 6 < lng < 19.5):
+            continue
+        tiles[f"{math.floor(lat)}_{math.floor(lng)}"].append([
+            int(sid) if sid.isdigit() else sid, L["name"], L["brand"], "", "", "",
+            round(lat, 6), round(lng, 6), 0, by_id[sid]])
         n += 1
 
     if n < 1000:
@@ -140,12 +218,14 @@ def main():
         "estrazione_anagrafica": estr_a,
         "generato": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "distributori": n,
+        "tempo_reale": live_at,
+        "distributori_tempo_reale": n_live,
         "tiles": sorted(tiles),
         "fonte": [URL_ANAG, URL_PREZZI],
     }
     with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=1)
-    print(f"OK: {n} distributori, {len(tiles)} riquadri, estrazione {meta['estrazione']}")
+    print(f"OK: {n} distributori ({n_live} in tempo reale), {len(tiles)} riquadri, estrazione CSV {meta['estrazione']}")
 
 
 if __name__ == "__main__":

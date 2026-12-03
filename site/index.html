@@ -95,7 +95,7 @@ footer a{color:inherit}
   <p class="status" id="status" aria-live="polite"></p>
   <ol class="list" id="list"></ol>
   <footer>
-    Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> (licenza IODL 2.0). Il Ministero pubblica ogni giorno i prezzi in vigore alle 8:00; ogni distributore mostra anche quando il gestore ha comunicato il prezzo l'ultima volta. Per i prezzi in tempo reale vedi <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.
+    Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> (licenza IODL 2.0). I prezzi vengono letti ogni 30 minuti dal servizio in tempo reale del Ministero; se non risponde, l'app usa il file giornaliero con i prezzi delle 8:00. Ogni distributore mostra quando il gestore ha comunicato il prezzo. Sito ufficiale: <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.
   </footer>
 </main>
 
@@ -135,7 +135,10 @@ async function loadMeta() {
   try {
     meta = await getJSON('data/meta.json');
     const gen = new Date(meta.generato);
-    $('src').innerHTML = `Dati ufficiali MIMIT · estrazione del <b>${esc(fmtDate(meta.estrazione))}</b> (prezzi in vigore alle 8:00) · scaricati il ${esc(gen.toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }))}`;
+    const t = d => esc(d.toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }));
+    $('src').innerHTML = meta.tempo_reale
+      ? `Dati ufficiali MIMIT in tempo reale · aggiornati il <b>${t(new Date(meta.tempo_reale))}</b> · ogni prezzo riporta quando il gestore l'ha comunicato`
+      : `Dati ufficiali MIMIT · estrazione del <b>${esc(fmtDate(meta.estrazione))}</b> (prezzi in vigore alle 8:00) · scaricati il ${t(gen)}`;
   } catch (e) {
     $('src').textContent = 'Dati non trovati: esegui prima scripts/build.py (vedi LEGGIMI).';
     status('Impossibile leggere data/meta.json.', true);
@@ -205,14 +208,14 @@ async function render() {
       <div class="mid num">${eur(avg)} €</div>
       <div class="lbl" style="margin-top:8px">Il più vicino</div><div class="mid num" style="font-size:26px">${eur(near.p)} € · ${esc(km(near.d))}</div>
       ${save >= 0.5 ? `<div class="save">Un pieno da 50 l al più economico: ${save.toFixed(2).replace('.', ',')} € in meno della media</div>` : ''}</div>`;
-  const estr = meta.estrazione;
+  const estr = meta.tempo_reale ? new Date(meta.tempo_reale).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }) : meta.estrazione;
   $('list').innerHTML = rows.slice(0, 80).map(r => {
     const s = r.s, age = dayDiff(r.dt, estr), old = age > 7;
     const nav = `https://www.google.com/maps/dir/?api=1&destination=${s[6]},${s[7]}`;
     return `<li class="st${r === cheap ? ' best' : ''}">
       <h3>${esc(s[2] || 'Distributore')} · ${esc(s[1])}</h3>
       <div class="price num">${eur(r.p)}<span>${r.self ? 'self' : 'servito'}${r.name.toLowerCase() !== S.fuel && !FUEL[S.fuel].base(r.name.toLowerCase()) ? ' · ' + esc(r.name) : ''}</span></div>
-      <div class="addr">${esc(s[3])}, ${esc(s[4])} (${esc(s[5])})${s[8] ? ' · autostradale' : ''}</div>
+      <div class="addr">${s[3] ? esc(s[3]) + ', ' + esc(s[4]) + ' (' + esc(s[5]) + ')' : 'Indirizzo non disponibile'}${s[8] ? ' · autostradale' : ''}</div>
       <div class="meta"><span class="num" style="font-size:17px;color:var(--ink)">${esc(km(r.d))}</span>
         <span class="${old ? 'old' : ''}">prezzo comunicato il ${esc(fmtDate(r.dt))}${old ? ` (${age} giorni prima)` : ''}</span>
         <a href="${nav}" target="_blank" rel="noopener">Portami qui</a></div>
