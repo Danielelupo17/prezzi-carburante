@@ -1,0 +1,21 @@
+name: Sonda API tempo reale
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Preflight CORS
+        run: |
+          curl -sS -m 30 -i -X OPTIONS https://carburanti.mise.gov.it/ospzApi/search/zone \
+            -H "Origin: https://danielelupo17.github.io" -H "Access-Control-Request-Method: POST" \
+            -H "Access-Control-Request-Headers: content-type" | head -30 || true
+      - name: POST search/zone
+        run: |
+          curl -sS -m 30 -D - -o z.json -X POST https://carburanti.mise.gov.it/ospzApi/search/zone \
+            -H "Origin: https://danielelupo17.github.io" -H "Content-Type: application/json" \
+            -d '{"points":[{"lat":41.9028,"lng":12.4964}],"radius":2}' || true
+          echo; head -c 3000 z.json; echo
+          python3 -c "import json;d=json.load(open('z.json'));r=d.get('results',[]);print('N',len(r));print(json.dumps(r[0],indent=1)[:2500] if r else d)" || true
+      - name: Registry
+        run: |
+          curl -sS -m 30 -D - "https://carburanti.mise.gov.it/ospzApi/registry/servicearea/57302" -H "Origin: https://danielelupo17.github.io" | head -c 2500 || true
