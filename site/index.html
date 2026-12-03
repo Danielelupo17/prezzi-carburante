@@ -113,8 +113,8 @@ const tileCache = new Map();
 
 // Classificazione dei nomi carburante del MIMIT
 const FUEL = {
-  diesel:  { base: n => n === 'gasolio', prem: n => /gasolio|diesel|hvo/.test(n) && !/riscald|agricol|artico|marin/.test(n), label: 'Diesel' },
-  benzina: { base: n => n === 'benzina', prem: n => /benzina|super|perform|plus|100/.test(n) && !/gasolio|diesel|gpl|metano/.test(n), label: 'Benzina' },
+  diesel:  { base: n => n === 'gasolio', prem: n => /gasolio|diesel|hvo/.test(n) && !/riscald|agricol|marin/.test(n), label: 'Diesel' },
+  benzina: { base: n => n === 'benzina', prem: n => /benzina|super|perform|power|verde|plus|ottani/.test(n) && !/gasolio|diesel|gpl|metano/.test(n), label: 'Benzina' },
   gpl:     { base: n => n === 'gpl', prem: n => n.includes('gpl'), label: 'GPL' },
   metano:  { base: n => n === 'metano', prem: n => /metano|l-gnc|gnc/.test(n), label: 'Metano' },
 };
