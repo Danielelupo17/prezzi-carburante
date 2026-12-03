@@ -14,6 +14,13 @@ Diesel in evidenza, poi benzina, GPL e metano; self o servito; ordinata per prez
   **quando il gestore ha comunicato il prezzo** (campo `dtComu`). Se il prezzo è vecchio
   di più di 7 giorni lo segna in arancione.
 
+## Tempo reale
+
+Su GitHub il workflow `.github/workflows/aggiorna.yml` gira ogni 30 minuti con
+`python3 scripts/build.py --live`: oltre ai CSV legge, regione per regione, i prezzi
+in tempo reale del servizio Osservaprezzi (carburanti.mise.gov.it/ospzApi, non documentato).
+Se il servizio non risponde o restituisce meno di 5.000 distributori, l'app usa solo il CSV.
+
 ## Come si usa
 
 1. Prepara i dati (serve solo Python 3, nessuna libreria da installare):
