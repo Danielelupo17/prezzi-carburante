@@ -203,7 +203,7 @@ footer p{margin:0 0 6px;max-width:75ch}
 <footer class="wrap">
   <p>Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> (licenza IODL 2.0). I prezzi vengono letti ogni 30 minuti dal servizio in tempo reale del Ministero; se non risponde, si usa il file giornaliero con i prezzi delle 8:00.</p>
   <p>Per ogni distributore c'è la data in cui il gestore ha comunicato il prezzo (in arancione se ha più di 7 giorni) e l'andamento degli ultimi 15 giorni, col prezzo self più basso di ogni giorno. "Premium" aggiunge Blue Diesel, HVO, V-Power e simili.</p>
-  <p>Sul percorso: il costo del pieno somma il prezzo per i litri da fare e il carburante consumato per la deviazione. La deviazione è calcolata sul percorso stradale vero per i distributori più convenienti ("stima" per gli altri). Percorsi da <a href="https://project-osrm.org/">OSRM</a> e <a href="https://valhalla.github.io/valhalla/">Valhalla</a> (si usa il più veloce dei due), ricerca indirizzi da <a href="https://photon.komoot.io/">Photon</a>.</p>
+  <p>Sul percorso: il costo del pieno somma il prezzo per i litri da fare e il carburante consumato per la deviazione. La deviazione è calcolata sul percorso stradale vero per gli 8 distributori più convenienti ("stima" per gli altri), arrivando al distributore dal lato giusto della strada: quelli sulla carreggiata opposta richiedono un'inversione e vengono penalizzati. Percorsi da <a href="https://project-osrm.org/">OSRM</a> e <a href="https://valhalla.github.io/valhalla/">Valhalla</a> (si usa il più veloce dei due), ricerca indirizzi da <a href="https://photon.komoot.io/">Photon</a>.</p>
   <p>Mappa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Sito ufficiale: <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.</p>
 </footer>
 
@@ -435,7 +435,7 @@ const mins = s => s < 3570 ? Math.max(1, Math.round(s / 60)) + ' min' : Math.flo
 // la tappa va sul punto della strada che si sta già percorrendo, così Google non esce su strade parallele.
 const fx = v => (+v).toFixed(6);
 function navWith(r) {
-  const rt = RT.route, onRoad = r.snap && (r.exact ? r.dev.km < 0.3 : r.d < 0.12);
+  const rt = RT.route, onRoad = r.snap && !r.left && (r.exact ? r.dev.km < 0.3 : r.d < 0.12);
   const w = onRoad ? r.snap : [r.s[6], r.s[7]];
   return `https://www.google.com/maps/dir/?api=1${rt.fromIsMe ? '' : '&origin=' + fx(rt.from[0]) + ',' + fx(rt.from[1])}&destination=${fx(rt.to[0])},${fx(rt.to[1])}&waypoints=${fx(w[0])},${fx(w[1])}&travelmode=driving`;
 }
@@ -532,7 +532,7 @@ function nearestOnRoute(R, lookup, lat, lng) {
     const [x1, y1] = R.pts[i], [x2, y2] = R.pts[i + 1], dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy;
     const t = L2 ? Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / L2)) : 0;
     const d = Math.hypot(x - x1 - t * dx, y - y1 - t * dy);
-    if (!best || d < best.d) { const a = R.coords[i], b = R.coords[i + 1]; best = { d, along: R.cum[i] + t * (R.cum[i + 1] - R.cum[i]), snap: [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])] } }
+    if (!best || d < best.d) { const a = R.coords[i], b = R.coords[i + 1]; best = { d, left: dx * (y - y1) - dy * (x - x1) > 0, along: R.cum[i] + t * (R.cum[i + 1] - R.cum[i]), snap: [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])] } }
   }
   return best;
 }
@@ -569,8 +569,10 @@ function decodePoly(str, prec = 6) {
   return out;
 }
 const vLoc = p => ({ lat: +p[0].toFixed(6), lon: +p[1].toFixed(6) });
-async function osrmRoute(pts, full) {
-  const r = await fetch(`${OSRM}${pts.map(ll).join(';')}?overview=${full ? 'full&geometries=geojson&steps=true' : 'false'}`);
+async function osrmRoute(pts, full, curb) {
+  // curb: indice della tappa da raggiungere dal lato giusto (in Italia: distributore alla propria destra)
+  const ap = curb != null ? '&approaches=' + pts.map((_, i) => i === curb ? 'curb' : 'unrestricted').join(';') : '';
+  const r = await fetch(`${OSRM}${pts.map(ll).join(';')}?overview=${full ? 'full&geometries=geojson&steps=true' : 'false'}${ap}`);
   const j = await r.json();
   if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || j.code || 'osrm');
   const rt = j.routes[0], o = { engine: 'osrm', dist: rt.distance / 1000, dur: rt.duration };
@@ -580,8 +582,8 @@ async function osrmRoute(pts, full) {
   }
   return o;
 }
-async function valhallaRoute(pts, full) {
-  const q = { locations: pts.map(vLoc), costing: 'auto', units: 'kilometers', directions_type: full ? 'maneuvers' : 'none' };
+async function valhallaRoute(pts, full, curb) {
+  const q = { locations: pts.map((p, i) => i === curb ? { ...vLoc(p), preferred_side: 'same' } : vLoc(p)), costing: 'auto', units: 'kilometers', directions_type: full ? 'maneuvers' : 'none' };
   const r = await fetch(VALHALLA + encodeURIComponent(JSON.stringify(q)));
   const j = await r.json();
   if (!j.trip) throw new Error(j.error || 'valhalla');
@@ -603,7 +605,7 @@ async function exactDetour(a, b, s) {
   const k = RT.key + '|' + s[0];
   if (RT.detours.has(k)) return RT.detours.get(k);
   const pts = [a, [s[6], s[7]], b];
-  const j = RT.route.engine === 'valhalla' ? await valhallaRoute(pts, false) : await osrmRoute(pts, false);
+  const j = RT.route.engine === 'valhalla' ? await valhallaRoute(pts, false, 1) : await osrmRoute(pts, false, 1);
   const v = { km: Math.max(0, j.dist - RT.route.dist), sec: Math.max(0, j.dur - RT.route.dur) };
   RT.detours.set(k, v);
   return v;
@@ -670,8 +672,10 @@ async function renderRoute(seq) {
       const nr = nearestOnRoute(R, lookup, s[6], s[7]);
       if (!nr || nr.d > corridor) continue;
       const best = bestFuel(t, names, s, F); if (!best) continue;
-      const estKm = nr.d < 0.15 ? 0 : nr.d * 2.4;
-      rows.push({ s, d: nr.d, along: nr.along, snap: nr.snap, ...best, dev: { km: estKm, sec: estKm / 50 * 3600 }, exact: false,
+      // sul lato sinistro (carreggiata opposta o svolta a sinistra): serve un'inversione, la stimo in ~2 km
+      const opp = nr.left && nr.d > 0.008;
+      const estKm = (nr.d < 0.15 && !opp) ? 0 : Math.max(nr.d * 2.4, opp ? 2 : 0);
+      rows.push({ s, d: nr.d, left: opp, along: nr.along, snap: nr.snap, ...best, dev: { km: estKm, sec: estKm / 45 * 3600 + (opp ? 60 : 0) }, exact: false,
         h: t.h && t.h.s[s[0]] && t.h.s[s[0]][HKEY[S.fuel]], days: t.h && t.h.giorni });
     }
   }
@@ -679,7 +683,7 @@ async function renderRoute(seq) {
   for (const r of rows) r.cost = costOf(r);
   rows.sort((a, b) => a.cost - b.cost);
   // deviazione vera sul percorso stradale per i 6 più convenienti
-  const top = rows.slice(0, 6);   // server OSRM dimostrativo: max 1 richiesta al secondo
+  const top = rows.slice(0, 8);   // servizi gratuiti: max 1 richiesta al secondo
   for (let i = 0; i < top.length; i++) {
     if (seq !== renderSeq) return;
     routeMsg(`Verifico le deviazioni sul percorso vero (${i + 1}/${top.length})…`);
@@ -706,7 +710,7 @@ async function renderRoute(seq) {
   const firstOn = onRoute.length ? onRoute.reduce((m, r) => r.along < m.along ? r : m) : null;
   const saveAvg = avg * L - best.cost;
   const trip = r => `${mins(RT.route.dur + r.dev.sec)} · ${km(RT.route.dist + r.dev.km)}${r.exact || r.dev.km < 0.3 ? '' : ' (stima)'}`;
-  const devTxt = r => r.dev.km < 0.3 ? 'sul percorso' : `+${km(r.dev.km)} · +${mins(r.dev.sec)}${r.exact ? '' : ' (stima)'}`;
+  const devTxt = r => r.dev.km < 0.3 ? 'sul percorso, nel tuo senso di marcia' : `+${km(r.dev.km)} · +${mins(r.dev.sec)}${r.exact ? '' : r.left ? ' (stima: lato opposto)' : ' (stima)'}`;
   $('board').innerHTML = `<section class="box board">
     <div class="best-p"><div class="lbl">Dove conviene fermarsi · ${esc(F.label)}, ${L} litri</div>
       <div class="big num">${eur(best.p)}<small>€/l</small></div>
