@@ -1,0 +1,35 @@
+name: Sonda sosta Altamura
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -sS -m 60 -o t.json https://danielelupo17.github.io/prezzi-carburante/data/tiles/40_16.json
+          python3 - <<'PY'
+          import json, math, urllib.request, time
+          t=json.load(open('t.json')); f=t['f']
+          def d(a,b,c,e):
+              r=math.pi/180; x=math.sin((c-a)*r/2)**2+math.cos(a*r)*math.cos(c*r)*math.sin((e-b)*r/2)**2; return 12742*math.asin(math.sqrt(x))
+          rows=[]
+          for s in t['s']:
+              if s[4].lower()!='altamura': continue
+              ps=[p for fi,p,sf,dt in s[9] if f[fi].lower()=='gasolio' and sf==1]
+              if ps: rows.append((min(ps),s))
+          rows.sort(key=lambda x:x[0])
+          A=(41.1171,16.8719); B=(40.5163,16.5481)
+          def osrm(pts):
+              u="https://router.project-osrm.org/route/v1/driving/"+";".join(f"{p[1]},{p[0]}" for p in pts)+"?overview=false&steps=true"
+              j=json.load(urllib.request.urlopen(u,timeout=60)); r=j['routes'][0]
+              names=[]
+              for leg in r['legs']:
+                  for st in leg['steps']:
+                      lab=st.get('ref') or st.get('name') or '-'
+                      if st['distance']>800 and (not names or names[-1]!=lab): names.append(lab)
+              return r['distance']/1000, r['duration']/60, names
+          base=osrm([A,B]); print("BASE", round(base[0],1),"km", round(base[1]),"min")
+          for p,s in rows[:6]:
+              time.sleep(1.2)
+              r=osrm([A,(s[6],s[7]),B])
+              print(f"{p:.3f} {s[2]} | {s[1]} | {s[3]} | {s[6]},{s[7]} | +{r[0]-base[0]:.1f} km +{r[1]-base[1]:.0f} min | {' > '.join(r[2])}")
+          PY
