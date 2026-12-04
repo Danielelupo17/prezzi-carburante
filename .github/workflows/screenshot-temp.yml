@@ -1,0 +1,25 @@
+# Temporaneo: screenshot del redesign con dati veri (da rimuovere prima dell'unione)
+name: Screenshot redesign (temporaneo)
+on:
+  push:
+    branches: [claude/project-thread-648cbb]
+    paths: [site/index.html, .github/shots/**, .github/workflows/screenshot-temp.yml]
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python3 scripts/build.py --live
+        env:
+          STORICO_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+      - run: pip install playwright==1.49.1 && python -m playwright install --with-deps chromium
+      - run: python .github/shots/shots.py
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f .github/shots/out/*.png
+          git commit -m "Screenshot redesign [skip ci]" && git push
