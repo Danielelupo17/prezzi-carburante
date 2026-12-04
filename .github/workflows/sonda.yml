@@ -5,7 +5,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -sS -m 30 -D - -o /dev/null -H "Origin: https://danielelupo17.github.io" 'https://valhalla1.openstreetmap.de/route?json={"locations":[{"lat":41.1,"lon":16.86},{"lat":40.5163,"lon":16.5481}],"costing":"auto"}' | grep -i "HTTP/\|access-control"
+          curl -g -sS -m 30 -D - -o /dev/null -H "Origin: https://danielelupo17.github.io" 'https://valhalla1.openstreetmap.de/route?json={"locations":[{"lat":41.1,"lon":16.86},{"lat":40.5163,"lon":16.5481}],"costing":"auto"}' | grep -i "HTTP/\|access-control" || true
           python3 - <<'PY'
           import json, urllib.request, urllib.parse, time
           B=(40.5163,16.5481)
