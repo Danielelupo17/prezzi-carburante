@@ -5,7 +5,7 @@ on:
     branches: [claude/project-thread-648cbb]
     paths: [site/index.html, .github/shots/**, .github/workflows/screenshot-temp.yml]
 permissions:
-  contents: write
+  contents: read
 jobs:
   shots:
     runs-on: ubuntu-latest
@@ -19,7 +19,5 @@ jobs:
       - run: pip install playwright==1.49.1 && python -m playwright install --with-deps chromium
       - run: python .github/shots/shots.py
       - run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f .github/shots/out/*.png
-          git commit -m "Screenshot redesign [skip ci]" && git push
+          cd .github/shots/out
+          for f in *.png; do echo "===IMG $f"; base64 -w 0 "$f"; echo; done
