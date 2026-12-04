@@ -50,6 +50,8 @@ svg.i{width:24px;height:24px;fill:currentColor;flex:none}
 /* ---------- mappa ---------- */
 #map{position:fixed;inset:0;z-index:0;background:var(--soft)}
 .leaflet-container{font:inherit;background:var(--soft)}
+.tiles{filter:saturate(.65) brightness(1.04) contrast(.95)}
+@media(prefers-color-scheme:dark){.tiles{filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.85) saturate(.6)}}
 .leaflet-bottom{bottom:var(--mapb);transition:bottom .25s}
 .leaflet-control-zoom{display:none}
 .leaflet-control-attribution{font-size:10px;background:rgba(255,255,255,.75)!important;border-radius:4px 0 0 0}
@@ -279,7 +281,7 @@ footer p{margin:0 0 8px}
       <p>Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> (licenza IODL 2.0). I prezzi vengono letti ogni 30 minuti dal servizio in tempo reale del Ministero; se non risponde, si usa il file giornaliero con i prezzi delle 8:00.</p>
       <p>Per ogni distributore c'è la data in cui il gestore ha comunicato il prezzo (in arancione se ha più di 7 giorni) e l'andamento degli ultimi 15 giorni, col prezzo self più basso di ogni giorno. "Premium" aggiunge Blue Diesel, HVO, V-Power e simili.</p>
       <p>Sul percorso: il costo del pieno somma il prezzo per i litri da fare e il carburante consumato per la deviazione. La deviazione è calcolata sul percorso stradale vero per gli 8 distributori più convenienti ("stima" per gli altri), arrivando al distributore dal lato giusto della strada: quelli sulla carreggiata opposta richiedono un'inversione e vengono penalizzati. Percorsi da <a href="https://project-osrm.org/">OSRM</a> e <a href="https://valhalla.github.io/valhalla/">Valhalla</a> (si usa il più veloce dei due), ricerca indirizzi da <a href="https://photon.komoot.io/">Photon</a>.</p>
-      <p>Mappa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, stile © <a href="https://carto.com/attributions">CARTO</a>. Sito ufficiale: <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.</p>
+      <p>Mappa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Sito ufficiale: <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.</p>
     </footer>
   </div>
 </section>
@@ -468,16 +470,16 @@ function focusOn(m) {
 // ---------- Mappa ----------
 let map = null, layer = null;
 const markers = new Map();
-const dark = matchMedia('(prefers-color-scheme: dark)').matches;
 function ensureMap() {
   if (!window.L) return false;
   if (!map) {
     map = L.map('map', { zoomControl: true, attributionControl: true, zoomSnap: 0.25 }).setView([42.3, 12.6], 6);
     map.zoomControl.setPosition('bottomright');
     map.attributionControl.setPosition('bottomleft').setPrefix(false);
-    L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/${dark ? 'dark_all' : 'voyager'}/{z}/{x}/{y}{r}.png`, {
-      maxZoom: 20, subdomains: 'abcd',
-      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
+    // tessere OpenStreetMap (gratuite, senza chiave), ammorbidite via CSS per un aspetto più pulito
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, className: 'tiles',
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(map);
     layer = L.layerGroup().addTo(map);
     map.on('click', () => { if (!desk.matches && sState === 'full') setSheet('half') });
