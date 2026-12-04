@@ -2,210 +2,287 @@
 <html lang="it" data-fuel="diesel">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#151515" media="(prefers-color-scheme: dark)">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#202124" media="(prefers-color-scheme: dark)">
 <title>Prezzi carburante vicino a me</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <style>
-/* Strumento, non vetrina: colori piatti, testo di sistema, cifre allineate.
-   Il colore del carburante compare solo sul filtro scelto e sul prezzo più basso. */
+/* Mappa a tutto schermo; ricerca e filtri flottanti in alto; elenco in un pannello
+   trascinabile dal basso (telefono) o laterale (computer). Look Material: superfici
+   bianche, ombre morbide, angoli arrotondati, azioni in blu, prezzi col colore del carburante. */
 :root{
   color-scheme:light dark;
-  --bg:light-dark(#f6f5f1,#151515);
-  --card:light-dark(#fff,#1e1e1e);
-  --ink:light-dark(#1b1b1b,#ececea);
-  --mute:light-dark(#62605a,#a3a19b);
-  --line:light-dark(#e2dfd7,#2e2e2e);
-  --acc:#b07d00;--acc-bg:#f5b700;--acc-ink:#1a1400;
-  --up:light-dark(#b3261e,#ff8a7a);--dn:light-dark(#1e7a3c,#7ee2a0);
-  --warn:light-dark(#a35200,#f0a040);
+  --sheet:light-dark(#fff,#202124);
+  --raise:light-dark(#fff,#303134);
+  --ink:light-dark(#202124,#e8eaed);
+  --mute:light-dark(#5f6368,#9aa0a6);
+  --line:light-dark(#dadce0,#3c4043);
+  --soft:light-dark(#f1f3f4,#2a2b2e);
+  --pri:light-dark(#1a73e8,#8ab4f8);
+  --pri-ink:light-dark(#fff,#202124);
+  --pri-soft:light-dark(#e8f0fe,#33415a);
+  --pri-soft-ink:light-dark(#1967d2,#d2e3fc);
+  --sh1:0 1px 2px rgba(60,64,67,.3),0 1px 3px 1px rgba(60,64,67,.15);
+  --sh2:0 1px 3px rgba(60,64,67,.3),0 4px 8px 3px rgba(60,64,67,.15);
+  --acc:#b06000;--acc-bg:#f9ab00;--acc-ink:#202124;
+  --up:light-dark(#c5221f,#f28b82);--dn:light-dark(#188038,#81c995);
+  --warn:light-dark(#b06000,#fdd663);
+  --top:132px;--mapb:40vh;
 }
-:root[data-fuel=benzina]{--acc:#1e7a3c;--acc-bg:#2f9e44;--acc-ink:#fff}
-:root[data-fuel=gpl]{--acc:#1f5fa8;--acc-bg:#2b6fc0;--acc-ink:#fff}
-:root[data-fuel=metano]{--acc:#0f6e6a;--acc-bg:#16807a;--acc-ink:#fff}
-@media(prefers-color-scheme:dark){:root{--acc:var(--acc-bg)}}
+:root[data-fuel=benzina]{--acc:#188038;--acc-bg:#1e8e3e;--acc-ink:#fff}
+:root[data-fuel=gpl]{--acc:#1967d2;--acc-bg:#1a73e8;--acc-ink:#fff}
+:root[data-fuel=metano]{--acc:#007b83;--acc-bg:#12858c;--acc-ink:#fff}
+@media(prefers-color-scheme:dark){:root{--acc:var(--acc-bg)}:root[data-fuel=diesel]{--acc:#fdd663}}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
-.wrap{max-width:1120px;margin:0 auto;padding:0 16px}
+html,body{height:100%;overflow:hidden}
+body{margin:0;background:var(--soft);color:var(--ink);font:15px/1.43 Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
-a{color:inherit}
+a{color:var(--pri)}
 button,select,input{font:inherit;color:inherit}
-:focus-visible{outline:2px solid var(--acc-bg);outline-offset:2px}
+:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+svg.i{width:24px;height:24px;fill:currentColor;flex:none}
+[hidden]{display:none!important}
 
-header{padding:20px 0 8px}
-h1{font-size:22px;line-height:1.2;margin:0 0 4px}
-.src{color:var(--mute);font-size:14px;margin:0}
-.src b{color:var(--ink);font-weight:600}
+/* ---------- mappa ---------- */
+#map{position:fixed;inset:0;z-index:0;background:var(--soft)}
+.leaflet-container{font:inherit;background:var(--soft)}
+.leaflet-bottom{bottom:var(--mapb);transition:bottom .25s}
+.leaflet-control-zoom{display:none}
+.leaflet-control-attribution{font-size:10px;background:rgba(255,255,255,.75)!important;border-radius:4px 0 0 0}
+@media(prefers-color-scheme:dark){.leaflet-control-attribution{background:rgba(32,33,36,.75)!important;color:#bdc1c6}.leaflet-control-attribution a{color:#8ab4f8}}
 
-.find{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
-.btn{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
-.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-input[type=search]{flex:1 1 220px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--card)}
+/* ---------- barra in alto ---------- */
+.top{position:fixed;top:0;left:0;right:0;z-index:20;padding:calc(10px + env(safe-area-inset-top)) 12px 0;pointer-events:none}
+.top>*{pointer-events:auto}
+.sbar{display:flex;align-items:center;gap:4px;height:48px;background:var(--raise);border-radius:24px;box-shadow:var(--sh2);padding:0 4px 0 14px}
+.sbar .i{color:var(--mute)}
+.sbar input{flex:1;height:100%;border:0;background:none;outline:none;font-size:16px;padding:0 6px}
+.sbar input::placeholder{color:var(--mute)}
+.ibtn{width:40px;height:40px;border-radius:50%;border:0;background:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--mute);flex:none}
+.ibtn:hover{background:var(--soft)}
+.ibtn.dir{color:var(--pri)}
+.sbar .vr{width:1px;height:24px;background:var(--line);margin:0 2px}
 
-.box{background:var(--card);border:1px solid var(--line);border-radius:10px}
-.board{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);margin-bottom:16px}
-.best-p{padding:16px;border-right:1px solid var(--line)}
+.rcard{background:var(--raise);border-radius:16px;box-shadow:var(--sh2);padding:8px 8px 10px 4px}
+.rrow{display:flex;align-items:center;gap:2px}
+.places{flex:1;display:grid;gap:8px;position:relative}
+.places::before{content:"";position:absolute;left:11px;top:26px;bottom:26px;border-left:2px dotted var(--mute)}
+.place{position:relative;display:flex;align-items:center;gap:10px}
+.place .dot{width:24px;display:flex;justify-content:center;flex:none}
+.place .dot i{width:12px;height:12px;border-radius:50%;border:2px solid var(--mute);background:var(--raise)}
+.place .dot svg{width:20px;height:20px;fill:#d93025}
+.place input{flex:1;height:40px;border-radius:8px;border:1px solid var(--line);background:var(--raise);padding:0 12px;font-size:15px}
+.place input.ok{border-color:var(--pri)}
+.sugg{position:absolute;left:34px;right:0;top:100%;z-index:50;margin:4px 0 0;padding:6px 0;list-style:none;background:var(--raise);border-radius:8px;box-shadow:var(--sh2);overflow:hidden}
+.sugg button{display:block;width:100%;text-align:left;background:none;border:0;padding:8px 14px;cursor:pointer;min-height:44px}
+.sugg button:hover,.sugg button:focus-visible{background:var(--soft)}
+.sugg small{color:var(--mute)}
+.ropts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 0 38px}
+.ropts label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute)}
+.ropts input{width:58px;height:36px;border-radius:8px;border:1px solid var(--line);background:var(--raise);color:var(--ink);padding:0 8px;font-size:14px}
+.btn{height:36px;padding:0 16px;border-radius:18px;border:1px solid var(--line);background:var(--raise);color:var(--pri);cursor:pointer;font-weight:500;font-size:14px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+.btn svg.i{width:18px;height:18px}
+.btn:hover{background:var(--pri-soft)}
+.btn.pri{background:var(--pri);color:var(--pri-ink);border-color:var(--pri)}
+.btn.pri:hover{filter:brightness(1.08);background:var(--pri)}
+.ropts .btn.pri{margin-left:auto}
+
+.chips{display:flex;gap:8px;overflow-x:auto;padding:10px 12px 12px;margin:0 -12px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{position:relative;flex:none;height:32px;display:inline-flex;align-items:center;gap:6px;padding:0 12px;border-radius:16px;border:0;background:var(--raise);box-shadow:var(--sh1);font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap;color:var(--ink)}
+.chip svg.i{width:18px;height:18px}
+.chip[aria-pressed=true]{background:var(--pri-soft);color:var(--pri-soft-ink)}
+.chip.fuel[aria-pressed=true]{background:var(--acc-bg);color:var(--acc-ink)}
+.chip .ck{display:none;margin-left:-4px}
+.chip[aria-pressed=true] .ck{display:block}
+.chip.sel{padding:0 8px 0 12px}
+.chip.sel select{appearance:none;-webkit-appearance:none;border:0;background:none;font-weight:500;font-size:14px;height:32px;padding:0 22px 0 0;margin-right:-22px;cursor:pointer;outline:none;position:relative;z-index:1}
+.chip.sel select option{background:var(--raise);color:var(--ink)}
+.chip.sel:focus-within{outline:2px solid var(--pri)}
+.chip.sel svg.i{color:var(--mute)}
+.chips .sep{flex:none;width:1px;background:var(--line);margin:4px 2px}
+
+.fab{position:fixed;right:16px;bottom:calc(var(--mapb) + 16px);z-index:10;width:48px;height:48px;border-radius:50%;border:0;background:var(--raise);color:var(--pri);box-shadow:var(--sh2);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:bottom .25s,opacity .2s}
+body.sheet-full .fab{opacity:0;pointer-events:none}
+
+/* ---------- pannello ---------- */
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:15;height:calc(100dvh - var(--top));background:var(--sheet);border-radius:16px 16px 0 0;box-shadow:0 -1px 3px rgba(60,64,67,.2),0 -4px 12px rgba(60,64,67,.12);display:flex;flex-direction:column;transition:transform .28s cubic-bezier(.2,0,0,1);will-change:transform}
+.grab{flex:none;height:22px;display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none}
+.grab span{width:32px;height:4px;border-radius:2px;background:var(--line)}
+.scroller{flex:1;overflow-y:auto;overscroll-behavior:contain;padding-bottom:env(safe-area-inset-bottom)}
+.sheet:not(.full) .scroller{overflow:hidden}
+.shead{padding:0 16px 10px}
+.status{margin:0;font-size:16px;font-weight:500}
+.status.err{color:var(--warn)}
+.src{margin:2px 0 0;font-size:13px;color:var(--mute)}
+.src b{color:var(--ink);font-weight:500}
+
+.hero{margin:0 16px 12px;border-radius:16px;border:1px solid var(--line);overflow:hidden}
+.hero .hp{padding:14px 16px}
 .lbl{font-size:13px;color:var(--mute)}
-.big{font-size:52px;line-height:1.05;font-weight:700;color:var(--acc);margin:4px 0}
-.big small,.st .price small{font-size:16px;font-weight:400;color:var(--mute);margin-left:4px}
-.who{margin-bottom:12px}
-.who span{color:var(--mute)}
-dl.stats{margin:0;padding:8px 16px;display:grid;align-content:center}
-dl.stats div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.big{display:flex;align-items:baseline;gap:6px;font-size:40px;line-height:1.1;font-weight:500;color:var(--acc);margin:2px 0 4px;letter-spacing:-.5px}
+.big small{font-size:15px;font-weight:400;color:var(--mute);letter-spacing:0}
+.who{font-weight:500}
+.who span{display:block;font-weight:400;color:var(--mute);font-size:14px}
+.hero .acts{margin-top:12px}
+dl.stats{margin:0;border-top:1px solid var(--line)}
+dl.stats div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line)}
 dl.stats div:last-child{border:0}
 dt{color:var(--mute);font-size:14px}
-dd{margin:0;font-weight:600;text-align:right}
-dd small{display:block;font-weight:400;color:var(--mute);font-size:13px}
+dd{margin:0;font-weight:500;text-align:right}
+dd small{display:block;font-weight:400;color:var(--mute);font-size:12px;white-space:normal}
 .save dd{color:var(--dn)}
-.empty{padding:16px;color:var(--mute);margin-bottom:16px}
+.empty{margin:0 16px 12px;padding:16px;border-radius:16px;background:var(--soft);color:var(--ink)}
+.empty .btn{margin-top:12px}
 
-.ctl{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:12px 0 16px}
-.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
-.seg button{min-height:40px;padding:0 12px;border:0;border-right:1px solid var(--line);background:none;cursor:pointer}
-.seg button:last-child{border-right:0}
-.seg button[aria-pressed=true]{background:var(--acc-bg);color:var(--acc-ink);font-weight:600}
-.seg.mode button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-select{min-height:40px;padding:0 8px;border-radius:8px;border:1px solid var(--line);background:var(--card)}
-label.chk{display:flex;gap:8px;align-items:center;min-height:40px}
-label.chk input{width:18px;height:18px;accent-color:var(--acc-bg)}
-
-.status{font-size:14px;color:var(--mute);margin:0 0 8px}
-.status.err{color:var(--warn)}
-.res{display:grid;gap:16px;padding-bottom:24px}
-body.has-map .res{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-.mapcol{display:none}
-body.has-map .mapcol{display:block}
-.map{height:min(70vh,620px);border-radius:10px;border:1px solid var(--line);position:sticky;top:12px;z-index:0}
-.map[hidden]{display:block}
-
-ol.list{list-style:none;margin:0;padding:0}
-.st{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 16px;border-bottom:1px solid var(--line)}
-.st:last-child{border-bottom:0}
-.st h3{margin:0;font-size:16px;font-weight:600}
+ol.list{list-style:none;margin:0;padding:0;border-top:8px solid var(--soft)}
+.st{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:14px 16px;border-bottom:1px solid var(--line);cursor:pointer}
+.st:hover{background:light-dark(#f8f9fa,#28292c)}
+.st.on{background:var(--pri-soft)}
+.st h3{margin:0;font-size:16px;font-weight:500}
 .st h3 span{font-weight:400;color:var(--mute)}
+.badge{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:10px;background:var(--acc-bg);color:var(--acc-ink);font-size:11px;font-weight:500;vertical-align:2px}
 .st .addr{color:var(--mute);font-size:14px}
-.st .price{grid-row:1/3;grid-column:2;text-align:right;font-size:24px;font-weight:700;line-height:1.1}
+.st .price{grid-row:1/3;grid-column:2;text-align:right;font-size:22px;font-weight:500;line-height:1.15}
+.st .price small{font-size:13px;color:var(--mute);margin-left:2px;font-weight:400}
 .st .price span{display:block;font-size:12px;font-weight:400;color:var(--mute)}
 .st.best .price{color:var(--acc)}
-.st.best h3::after{content:"più basso";margin-left:8px;font-size:12px;font-weight:600;color:var(--acc)}
-.meta{font-size:14px;color:var(--mute);display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center}
+.meta{font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;gap:0 10px;align-items:center}
 .meta .old{color:var(--warn)}
-.acts{grid-column:1;display:flex;gap:16px;font-size:14px}
-.acts a,.acts button{background:none;border:0;padding:6px 0;cursor:pointer;font-weight:600;text-decoration:underline;text-underline-offset:3px}
-
+.acts{grid-column:1/-1;display:flex;gap:8px;margin-top:8px;overflow-x:auto;scrollbar-width:none}
 .trend{grid-column:2;grid-row:3/5;justify-self:end;align-self:end;text-align:right;font-size:12px;color:var(--mute)}
 .trend svg{display:block;margin-left:auto}
 .trend path{fill:none;stroke:var(--mute);stroke-width:1.5;stroke-linejoin:round}
 .trend circle{fill:var(--mute)}
 .trend.dn path{stroke:var(--dn)}.trend.dn circle{fill:var(--dn)}.trend.dn b{color:var(--dn)}
 .trend.up path{stroke:var(--up)}.trend.up circle{fill:var(--up)}.trend.up b{color:var(--up)}
-.trend b{font-weight:600}
-
-.pin{background:#fff;color:#1b1b1b;border:1px solid #1b1b1b;border-radius:4px;padding:0 4px;font:600 13px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;transform:translate(-50%,calc(-100% - 5px));display:inline-block;position:relative}
-.pin::after{content:"";position:absolute;left:50%;bottom:-5px;margin-left:-4px;border:4px solid transparent;border-top-color:#1b1b1b;border-bottom:0}
-.pin.lo{background:#e3f3e7;border-color:#1e7a3c;color:#145a2b}.pin.lo::after{border-top-color:#1e7a3c}
-.pin.hi{color:#777;border-color:#999}.pin.hi::after{border-top-color:#999}
-.pin.best{background:var(--acc-bg);color:var(--acc-ink);border-color:#1b1b1b;font-size:15px}
-.me{width:14px;height:14px;border-radius:50%;background:#1c6dd0;border:2px solid #fff;box-shadow:0 0 0 1px #1c6dd0}
-.leaflet-div-icon{background:none;border:0}
-.leaflet-popup-content{font:14px/1.4 system-ui,sans-serif}
-@media(prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}}
-
-.tabs{margin:14px 0 0;max-width:420px}
-.tabs button{flex:1}
-.route{display:grid;gap:10px;margin:16px 0}
-.route[hidden],.find[hidden]{display:none}
-.rrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.place{position:relative;flex:1 1 260px;display:flex;gap:6px;align-items:center}
-.place b{font-size:13px;color:var(--mute);width:16px}
-.place input{flex:1;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--card)}
-.place input.ok{border-color:var(--acc-bg)}
-.sugg{position:absolute;left:22px;right:0;top:100%;z-index:500;margin:2px 0 0;padding:0;list-style:none;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.15);overflow:hidden}
-.sugg button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 12px;cursor:pointer;min-height:44px}
-.sugg button:hover,.sugg button:focus-visible{background:var(--bg)}
-.sugg small{color:var(--mute)}
-.opts{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:14px}
-.opts label{display:flex;gap:6px;align-items:center;color:var(--mute)}
-.opts input{width:72px;min-height:40px;padding:0 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.trend b{font-weight:500}
 .dev{color:var(--ink)}
 .dev.est{color:var(--mute)}
-.cost{grid-column:2;text-align:right;font-size:13px;color:var(--mute)}
-.cost b{color:var(--ink)}
-body.view-route #radius{display:none}
-body.view-route .st.best h3::after{content:"conviene"}
-footer{color:var(--mute);font-size:13px;padding:16px 0 32px;border-top:1px solid var(--line)}
-footer p{margin:0 0 6px;max-width:75ch}
+.cost{grid-column:2;text-align:right;font-size:12px;color:var(--mute)}
+.cost b{color:var(--ink);font-weight:500}
+.more{padding:12px 16px;color:var(--mute);font-size:13px;margin:0}
+footer{color:var(--mute);font-size:12px;padding:16px 16px 28px;border-top:8px solid var(--soft)}
+footer p{margin:0 0 8px}
 
-@media(max-width:900px){
-  body.has-map .res{grid-template-columns:1fr}
-  .map{position:static;height:min(50vh,380px)}
-  .mapcol{order:-1}
-}
-@media(max-width:600px){
-  .board{grid-template-columns:1fr}
-  .best-p{border-right:0;border-bottom:1px solid var(--line)}
-  .big{font-size:44px}
-  .find .btn.pri{flex:1 1 100%}
-  .ctl{gap:10px}
-  .seg{flex:1 1 100%}.seg button{flex:1;padding:0 6px}
-  select{flex:1 1 40%;font-size:15px;padding:0 4px}
-  label.chk{flex:1 1 100%}
+/* ---------- segnaposto sulla mappa ---------- */
+.leaflet-div-icon{background:none;border:0}
+.pin{display:inline-flex;align-items:center;gap:3px;background:#fff;color:#202124;border-radius:14px;padding:3px 8px;font:500 13px/1.2 Roboto,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:0 1px 2px rgba(60,64,67,.35),0 2px 6px rgba(60,64,67,.2);transform:translate(-50%,calc(-100% - 7px));position:relative;cursor:pointer}
+.pin::after{content:"";position:absolute;left:50%;bottom:-6px;margin-left:-6px;border:6px solid transparent;border-top-color:#fff;border-bottom:0;filter:drop-shadow(0 1px 0 rgba(60,64,67,.15))}
+.pin svg{width:14px;height:14px;fill:currentColor}
+.pin.lo{color:#188038}
+.pin.hi{color:#80868b}
+.pin.best{background:var(--acc-bg);color:var(--acc-ink);font-size:14px;padding:4px 10px;font-weight:700}
+.pin.best::after{border-top-color:var(--acc-bg)}
+.pin.sel{outline:2px solid #1a73e8;outline-offset:1px}
+@media(prefers-color-scheme:dark){.pin{background:#303134;color:#e8eaed}.pin::after{border-top-color:#303134}.pin.lo{color:#81c995}.pin.hi{color:#9aa0a6}.pin.best{color:var(--acc-ink)}}
+.me{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 7px rgba(26,115,232,.18),0 1px 3px rgba(0,0,0,.35)}
+.endpt{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #202124}
+.endpt.to{width:28px;height:28px;border:0;background:none;transform:translate(0,-12px)}
+.endpt.to svg{width:28px;height:28px;fill:#d93025;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
+.leaflet-popup-content-wrapper{border-radius:12px;box-shadow:var(--sh2);background:var(--raise);color:var(--ink)}
+.leaflet-popup-tip{background:var(--raise)}
+.leaflet-popup-content{font:14px/1.45 Roboto,system-ui,sans-serif;margin:12px 16px}
+.leaflet-popup-content b{font-weight:500;font-size:15px}
+.leaflet-popup-content .pp{font-size:20px;font-weight:500;color:var(--acc)}
+.leaflet-popup-content .btn{margin-top:8px;height:32px}
+.leaflet-popup-content .btn.pri{color:var(--pri-ink)}
+.leaflet-container a.leaflet-popup-close-button{top:6px;right:6px;color:var(--mute)}
+
+/* ---------- computer: pannello laterale ---------- */
+@media(min-width:900px){
+  :root{--mapb:0px}
+  .top{right:auto;width:408px;padding:12px 12px 0}
+  .chips{position:fixed;top:12px;left:420px;right:16px;margin:0;padding:6px 4px 10px;flex-wrap:wrap;overflow:visible}
+  .sheet{top:0;right:auto;width:408px;height:auto;border-radius:0;box-shadow:0 0 16px rgba(60,64,67,.25);transform:none!important;transition:none}
+  .sheet .scroller{overflow-y:auto!important;padding-top:calc(var(--top) + 4px)}
+  .grab{display:none}
+  .fab{bottom:104px;right:16px}
+  .leaflet-control-zoom{display:block;border:0!important;box-shadow:var(--sh2)!important;border-radius:8px!important;overflow:hidden;margin:0 16px 24px 0!important}
+  .leaflet-control-zoom a{width:40px!important;height:40px!important;line-height:40px!important;background:var(--raise)!important;color:var(--mute)!important;border-color:var(--line)!important}
+  .leaflet-bottom.leaflet-right{bottom:0}
 }
 </style>
 </head>
 <body>
-<header class="wrap">
-  <h1>Prezzi carburante vicino a te</h1>
-  <p class="src" id="src">Caricamento dei dati…</p>
-  <div class="seg mode tabs" id="view" role="group" aria-label="Vista">
-    <button data-v="near">Vicino a me</button><button data-v="route">Sul percorso</button>
-  </div>
-  <form class="route" id="route" hidden autocomplete="off">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></symbol>
+  <symbol id="i-dir" viewBox="0 0 24 24"><path d="M21.71 11.29l-9-9a1 1 0 0 0-1.41 0l-9 9a1 1 0 0 0 0 1.41l9 9a1 1 0 0 0 1.41 0l9-9a1 1 0 0 0 0-1.41zM14 14.5V12h-4v3H8v-4c0-.55.45-1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/></symbol>
+  <symbol id="i-loc" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A8.99 8.99 0 0 0 13 3.06V1h-2v2.06A8.99 8.99 0 0 0 3.06 11H1v2h2.06A8.99 8.99 0 0 0 11 20.94V23h2v-2.06A8.99 8.99 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3 5 6.99h3V14h2V6.99h3L9 3z"/></symbol>
+  <symbol id="i-pump" viewBox="0 0 24 24"><path d="m19.77 7.23.01-.01-3.72-3.72L15 4.56l2.11 2.11A2.5 2.5 0 0 0 18 11.5c.36 0 .69-.08 1-.21v7.21a1 1 0 0 1-2 0V14a2 2 0 0 0-2-2h-1V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v16h10v-7.5h1.5v5a2.5 2.5 0 0 0 5 0V9c0-.69-.28-1.32-.73-1.77zM12 10H6V5h6v5zm6 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/></symbol>
+  <symbol id="i-nav" viewBox="0 0 24 24"><path d="M12 2 4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+</svg>
+
+<div id="map" aria-label="Mappa dei distributori"></div>
+
+<div class="top" id="top">
+  <form class="sbar" id="find" role="search" autocomplete="off">
+    <svg class="i"><use href="#i-search"/></svg>
+    <input type="search" id="q" list="comuni" placeholder="Cerca un comune" autocomplete="off" aria-label="Cerca un comune">
+    <datalist id="comuni"></datalist>
+    <button type="button" class="ibtn" id="gps" title="Usa la mia posizione" aria-label="Usa la mia posizione"><svg class="i"><use href="#i-loc"/></svg></button>
+    <span class="vr"></span>
+    <button type="button" class="ibtn dir" id="toRoute" title="Sul percorso: dove fare rifornimento lungo il viaggio" aria-label="Sul percorso"><svg class="i"><use href="#i-dir"/></svg></button>
+  </form>
+  <form class="rcard" id="route" hidden autocomplete="off">
     <div class="rrow">
-      <div class="place"><b>Da</b><input id="from" placeholder="La mia posizione" aria-label="Partenza (vuoto = la mia posizione)"><ul class="sugg" id="from-s" hidden></ul></div>
-      <div class="place"><b>A</b><input id="to" placeholder="Destinazione: città o indirizzo" aria-label="Destinazione" required><ul class="sugg" id="to-s" hidden></ul></div>
+      <button type="button" class="ibtn" id="back" title="Torna a: vicino a me" aria-label="Torna a vicino a me"><svg class="i"><use href="#i-back"/></svg></button>
+      <div class="places">
+        <div class="place"><span class="dot"><i></i></span><input id="from" placeholder="La mia posizione" aria-label="Partenza (vuoto = la mia posizione)"><ul class="sugg" id="from-s" hidden></ul></div>
+        <div class="place"><span class="dot"><svg><use href="#i-pin"/></svg></span><input id="to" placeholder="Destinazione: città o indirizzo" aria-label="Destinazione" required><ul class="sugg" id="to-s" hidden></ul></div>
+      </div>
+      <button type="button" class="ibtn" id="swap" title="Inverti partenza e destinazione" aria-label="Inverti partenza e destinazione"><svg class="i"><use href="#i-swap"/></svg></button>
     </div>
-    <div class="opts">
-      <label>Deviazione max <select id="maxdev"><option value="2">+2 km</option><option value="5">+5 km</option><option value="10">+10 km</option><option value="20">+20 km</option></select></label>
-      <label>Litri da fare <input type="number" id="liters" min="5" max="120" step="1" inputmode="numeric"></label>
-      <label>Consumo l/100 km <input type="number" id="cons" min="2" max="25" step="0.1" inputmode="decimal"></label>
+    <div class="ropts">
+      <label>Litri <input type="number" id="liters" min="5" max="120" step="1" inputmode="numeric"></label>
+      <label>l/100 km <input type="number" id="cons" min="2" max="25" step="0.1" inputmode="decimal"></label>
       <button class="btn pri" id="go">Trova sul percorso</button>
     </div>
   </form>
-  <div class="find" id="find">
-    <button class="btn pri" id="gps">Usa la mia posizione</button>
-    <input type="search" id="q" list="comuni" placeholder="oppure cerca un comune" autocomplete="off" aria-label="Cerca un comune">
-    <datalist id="comuni"></datalist>
+  <div class="chips" id="chips">
+    <span id="fuel" role="group" aria-label="Carburante" style="display:contents">
+      <button type="button" class="chip fuel" data-v="diesel"><svg class="i ck"><use href="#i-check"/></svg>Diesel</button>
+      <button type="button" class="chip fuel" data-v="benzina"><svg class="i ck"><use href="#i-check"/></svg>Benzina</button>
+      <button type="button" class="chip fuel" data-v="gpl"><svg class="i ck"><use href="#i-check"/></svg>GPL</button>
+      <button type="button" class="chip fuel" data-v="metano"><svg class="i ck"><use href="#i-check"/></svg>Metano</button>
+    </span>
+    <span class="sep"></span>
+    <label class="chip sel"><select id="mode" aria-label="Self o servito"><option value="self">Self</option><option value="serv">Servito</option><option value="any">Self e servito</option></select><svg class="i"><use href="#i-down"/></svg></label>
+    <label class="chip sel" id="radius-c"><select id="radius" aria-label="Raggio"><option value="3">Entro 3 km</option><option value="5">Entro 5 km</option><option value="10">Entro 10 km</option><option value="20">Entro 20 km</option></select><svg class="i"><use href="#i-down"/></svg></label>
+    <label class="chip sel" id="maxdev-c"><select id="maxdev" aria-label="Deviazione massima"><option value="2">Deviazione +2 km</option><option value="5">Deviazione +5 km</option><option value="10">Deviazione +10 km</option><option value="20">Deviazione +20 km</option></select><svg class="i"><use href="#i-down"/></svg></label>
+    <label class="chip sel"><select id="sort" aria-label="Ordina"><option value="price">Prezzo, poi data</option><option value="date">Data, poi prezzo</option><option value="dist">Distanza</option><option value="cost" hidden>Costo del pieno</option><option value="time" hidden>Durata del viaggio</option><option value="along" hidden>Ordine sul percorso</option></select><svg class="i"><use href="#i-down"/></svg></label>
+    <button type="button" class="chip" id="prem" aria-pressed="false"><svg class="i ck"><use href="#i-check"/></svg>Premium</button>
   </div>
-</header>
+</div>
 
-<main class="wrap">
-  <div id="board"></div>
-  <div class="ctl">
-    <div class="seg" id="fuel" role="group" aria-label="Carburante">
-      <button data-v="diesel">Diesel</button><button data-v="benzina">Benzina</button><button data-v="gpl">GPL</button><button data-v="metano">Metano</button>
-    </div>
-    <div class="seg mode" id="mode" role="group" aria-label="Modalità">
-      <button data-v="self">Self</button><button data-v="serv">Servito</button><button data-v="any">Entrambi</button>
-    </div>
-    <select id="radius" aria-label="Raggio"><option value="3">Entro 3 km</option><option value="5">Entro 5 km</option><option value="10">Entro 10 km</option><option value="20">Entro 20 km</option></select>
-    <select id="sort" aria-label="Ordina"><option value="price">Per prezzo, poi data</option><option value="date">Per data, poi prezzo</option><option value="dist">Per distanza</option><option value="cost" hidden>Per costo del pieno</option><option value="time" hidden>Per durata del viaggio</option><option value="along" hidden>Per ordine sul percorso</option></select>
-    <label class="chk"><input type="checkbox" id="prem"> Includi premium</label>
-  </div>
-  <p class="status" id="status" aria-live="polite"></p>
-  <div class="res">
-    <ol class="list box" id="list" hidden></ol>
-    <div class="mapcol"><div class="map" id="map" hidden aria-label="Mappa dei distributori"></div></div>
-  </div>
-</main>
+<button class="fab" id="me" title="La mia posizione" aria-label="Centra sulla mia posizione"><svg class="i"><use href="#i-loc"/></svg></button>
 
-<footer class="wrap">
-  <p>Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> (licenza IODL 2.0). I prezzi vengono letti ogni 30 minuti dal servizio in tempo reale del Ministero; se non risponde, si usa il file giornaliero con i prezzi delle 8:00.</p>
-  <p>Per ogni distributore c'è la data in cui il gestore ha comunicato il prezzo (in arancione se ha più di 7 giorni) e l'andamento degli ultimi 15 giorni, col prezzo self più basso di ogni giorno. "Premium" aggiunge Blue Diesel, HVO, V-Power e simili.</p>
-  <p>Sul percorso: il costo del pieno somma il prezzo per i litri da fare e il carburante consumato per la deviazione. La deviazione è calcolata sul percorso stradale vero per gli 8 distributori più convenienti ("stima" per gli altri), arrivando al distributore dal lato giusto della strada: quelli sulla carreggiata opposta richiedono un'inversione e vengono penalizzati. Percorsi da <a href="https://project-osrm.org/">OSRM</a> e <a href="https://valhalla.github.io/valhalla/">Valhalla</a> (si usa il più veloce dei due), ricerca indirizzi da <a href="https://photon.komoot.io/">Photon</a>.</p>
-  <p>Mappa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Sito ufficiale: <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.</p>
-</footer>
+<section class="sheet" id="sheet" aria-label="Distributori">
+  <div class="grab" id="grab" title="Trascina per allargare o ridurre"><span></span></div>
+  <div class="scroller" id="scroller">
+    <div class="shead">
+      <p class="status" id="status" aria-live="polite"></p>
+      <p class="src" id="src">Caricamento dei dati…</p>
+    </div>
+    <div id="board"></div>
+    <ol class="list" id="list" hidden></ol>
+    <footer>
+      <p>Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> (licenza IODL 2.0). I prezzi vengono letti ogni 30 minuti dal servizio in tempo reale del Ministero; se non risponde, si usa il file giornaliero con i prezzi delle 8:00.</p>
+      <p>Per ogni distributore c'è la data in cui il gestore ha comunicato il prezzo (in arancione se ha più di 7 giorni) e l'andamento degli ultimi 15 giorni, col prezzo self più basso di ogni giorno. "Premium" aggiunge Blue Diesel, HVO, V-Power e simili.</p>
+      <p>Sul percorso: il costo del pieno somma il prezzo per i litri da fare e il carburante consumato per la deviazione. La deviazione è calcolata sul percorso stradale vero per gli 8 distributori più convenienti ("stima" per gli altri), arrivando al distributore dal lato giusto della strada: quelli sulla carreggiata opposta richiedono un'inversione e vengono penalizzati. Percorsi da <a href="https://project-osrm.org/">OSRM</a> e <a href="https://valhalla.github.io/valhalla/">Valhalla</a> (si usa il più veloce dei due), ricerca indirizzi da <a href="https://photon.komoot.io/">Photon</a>.</p>
+      <p>Mappa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, stile © <a href="https://carto.com/attributions">CARTO</a>. Sito ufficiale: <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.</p>
+    </footer>
+  </div>
+</section>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script>
@@ -214,6 +291,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eur = p => p.toFixed(3).replace('.', ',');
 const km = d => d < 1 ? Math.round(d * 1000) + ' m' : d.toFixed(1).replace('.', ',') + ' km';
+const ic = (id, cls = 'i') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('pc_' + k)) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem('pc_' + k, JSON.stringify(v)) } catch {} } };
 
 const S = { view: store.get('view', 'near'), maxdev: store.get('maxdev', '5'), liters: store.get('liters', 40), cons: store.get('cons', 6), fuel: store.get('fuel', 'diesel'), mode: store.get('mode', 'self'), radius: store.get('radius', '5'), sort: store.get('sort', 'price'), prem: store.get('prem', false), pos: null, place: '' };
@@ -261,8 +339,8 @@ function dist(a, b, c, d) {
 
 async function getJSON(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status + ' ' + url); return r.json() }
 
-function emptyBoard(title, text) {
-  $('board').innerHTML = `<p class="box empty">${text}</p>`;
+function emptyBoard(title, text, gps) {
+  $('board').innerHTML = `<div class="empty">${text}${gps ? `<div><button type="button" class="btn pri" data-act="gps">${ic('loc')}Usa la mia posizione</button></div>` : ''}</div>`;
 }
 
 async function loadMeta() {
@@ -271,8 +349,8 @@ async function loadMeta() {
     const gen = new Date(meta.generato);
     const t = d => esc(d.toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }));
     $('src').innerHTML = meta.tempo_reale
-      ? `Dati ufficiali MIMIT, aggiornati il <b>${t(new Date(meta.tempo_reale))}</b>.`
-      : `Dati ufficiali MIMIT del <b>${esc(fmtDate(meta.estrazione))}</b> (prezzi delle 8:00), scaricati il ${t(gen)}.`;
+      ? `Dati ufficiali MIMIT, aggiornati il <b>${t(new Date(meta.tempo_reale))}</b>`
+      : `Dati ufficiali MIMIT del <b>${esc(fmtDate(meta.estrazione))}</b> (prezzi delle 8:00), scaricati il ${t(gen)}`;
   } catch (e) {
     $('src').textContent = 'Dati non trovati: esegui prima scripts/build.py (vedi LEGGIMI).';
     status('Impossibile leggere data/meta.json.', true);
@@ -297,48 +375,160 @@ async function tilesFor(lat, lng, rkm) {
   return out;
 }
 
+// ---------- Pannello trascinabile (telefono) / laterale (computer) ----------
+const sheet = $('sheet'), sc = $('scroller');
+const desk = matchMedia('(min-width:900px)');
+let sState = 'half';
+function sheetY() { return new DOMMatrixReadOnly(getComputedStyle(sheet).transform).m42 || 0 }
+function snaps() {
+  const H = sheet.offsetHeight, vh = innerHeight;
+  return { full: 0, half: Math.max(0, H - vh * .52), peek: Math.max(0, H - Math.min(Math.max(vh * .3, 170), 300)) };
+}
+function setVis(y) {
+  const v = desk.matches ? 0 : Math.max(0, sheet.offsetHeight - y);
+  document.documentElement.style.setProperty('--mapb', Math.min(v, innerHeight * .6) + 'px');
+}
+function setSheet(st, anim = true) {
+  sState = st;
+  document.body.classList.toggle('sheet-full', st === 'full' && !desk.matches);
+  if (desk.matches) { sheet.classList.add('full'); sheet.style.transform = ''; setVis(0); return }
+  const y = snaps()[st];
+  sheet.style.transition = anim ? '' : 'none';
+  sheet.style.transform = `translateY(${y}px)`;
+  sheet.classList.toggle('full', st === 'full');
+  if (st !== 'full') sc.scrollTop = 0;
+  setVis(y);
+}
+function layout() {
+  const box = $(S.view === 'route' ? 'route' : 'find');
+  const h = desk.matches ? box.getBoundingClientRect().bottom : $('top').getBoundingClientRect().bottom;
+  document.documentElement.style.setProperty('--top', Math.ceil(h + 8) + 'px');
+  setSheet(sState, false);
+}
+let drag = null;
+function dStart(y) { drag = { y0: y, t0: performance.now(), base: sheetY() }; sheet.style.transition = 'none' }
+function dMove(y) {
+  const ny = Math.max(0, Math.min(snaps().peek + 40, drag.base + y - drag.y0));
+  sheet.style.transform = `translateY(${ny}px)`; drag.cur = ny; setVis(ny);
+}
+function dEnd(y) {
+  const s = snaps(), v = (y - drag.y0) / Math.max(1, performance.now() - drag.t0), cur = drag.cur ?? drag.base;
+  const order = ['full', 'half', 'peek'];
+  let tgt = order.reduce((m, k) => Math.abs(s[k] - cur) < Math.abs(s[m] - cur) ? k : m, 'half');
+  if (Math.abs(v) > .4) {   // colpo veloce: passa allo stato successivo nella direzione del gesto
+    const i = order.indexOf(order.reduce((m, k) => Math.abs(s[k] - drag.base) < Math.abs(s[m] - drag.base) ? k : m, 'half'));
+    tgt = order[Math.max(0, Math.min(2, i + (v < 0 ? -1 : 1)))];
+  }
+  drag = null; setSheet(tgt);
+}
+let tStart = null;
+sheet.addEventListener('touchstart', e => { if (desk.matches) return; tStart = { y: e.touches[0].clientY }; drag = null }, { passive: true });
+sheet.addEventListener('touchmove', e => {
+  if (desk.matches || !tStart) return;
+  const y = e.touches[0].clientY, dy = y - tStart.y;
+  if (!drag) {
+    if (Math.abs(dy) < 6) return;
+    const inList = sc.contains(e.target);
+    if (sState === 'full' && inList && !(sc.scrollTop <= 0 && dy > 0)) { tStart = null; return }   // scorre l'elenco
+    dStart(tStart.y);
+  }
+  e.preventDefault(); dMove(y);
+}, { passive: false });
+sheet.addEventListener('touchend', e => { if (drag) dEnd(e.changedTouches[0].clientY); tStart = null });
+// mouse sulla maniglia (finestre strette)
+$('grab').addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch' || desk.matches) return;
+  $('grab').setPointerCapture(e.pointerId); dStart(e.clientY);
+  const mv = ev => dMove(ev.clientY), up = ev => { $('grab').removeEventListener('pointermove', mv); $('grab').removeEventListener('pointerup', up); if (drag) { if (Math.abs(ev.clientY - drag.y0) < 4) { drag = null; setSheet(sState === 'full' ? 'peek' : sState === 'half' ? 'full' : 'half') } else dEnd(ev.clientY) } };
+  $('grab').addEventListener('pointermove', mv); $('grab').addEventListener('pointerup', up);
+});
+sheet.addEventListener('wheel', e => { if (!desk.matches && sState !== 'full' && e.deltaY > 0) setSheet('full') }, { passive: true });
+addEventListener('resize', () => { layout(); map && map.invalidateSize() });
+desk.addEventListener('change', () => { setSheet(desk.matches ? 'full' : 'half', false); layout() });
+
+// spazio della mappa coperto da barra e pannello, per inquadrare i distributori nella parte visibile
+function cover() {
+  const top = desk.matches ? 64 : parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top')) || 0;
+  const left = desk.matches ? sheet.offsetWidth : 0;
+  const bottom = desk.matches ? 0 : Math.max(0, sheet.offsetHeight - snaps()[sState]);
+  return { top, left, bottom };
+}
+function fitPad(extra = 12) { const c = cover(); return { paddingTopLeft: [c.left + extra, c.top + extra], paddingBottomRight: [extra + (desk.matches ? 56 : 0), c.bottom + extra] } }
+function popOpts() { const c = cover(); return { autoPanPaddingTopLeft: L.point(c.left + 10, c.top + 10), autoPanPaddingBottomRight: L.point(10, c.bottom + 10), maxWidth: 280 } }
+function focusOn(m) {
+  if (!desk.matches && sState !== 'peek') setSheet('peek');
+  setTimeout(() => {
+    const c = cover(), z = Math.max(map.getZoom(), 15);
+    const p = map.project(m.getLatLng(), z).subtract(L.point(c.left / 2, (c.top - c.bottom) / 2));
+    map.setView(map.unproject(p, z), z);
+    m.openPopup();
+  }, desk.matches ? 0 : 300);
+}
+
+// ---------- Mappa ----------
 let map = null, layer = null;
 const markers = new Map();
-function drawMap(rows, cheap, lat, lng, R) {
-  if (!window.L) return;
-  const el = $('map'); el.hidden = false; document.body.classList.add('has-map');
+const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+function ensureMap() {
+  if (!window.L) return false;
   if (!map) {
-    map = L.map(el, { zoomControl: true, attributionControl: true, zoomSnap: 0.25 });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+    map = L.map('map', { zoomControl: true, attributionControl: true, zoomSnap: 0.25 }).setView([42.3, 12.6], 6);
+    map.zoomControl.setPosition('bottomright');
+    map.attributionControl.setPosition('bottomleft').setPrefix(false);
+    L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/${dark ? 'dark_all' : 'voyager'}/{z}/{x}/{y}{r}.png`, {
+      maxZoom: 20, subdomains: 'abcd',
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
+    }).addTo(map);
     layer = L.layerGroup().addTo(map);
+    map.on('click', () => { if (!desk.matches && sState === 'full') setSheet('half') });
   }
   layer.clearLayers(); markers.clear();
-  const acc = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#f5b700';
-  L.circle([lat, lng], { radius: R * 1000, color: acc, weight: 1, opacity: .5, dashArray: '4 6', fillColor: acc, fillOpacity: .035, interactive: false }).addTo(layer);
-  L.marker([lat, lng], { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }), interactive: false, zIndexOffset: -100 }).addTo(layer);
+  return true;
+}
+const meIcon = () => L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+function pinIcon(cls, p) { return L.divIcon({ className: '', html: `<div class="pin ${cls}">${cls === 'best' ? ic('pump', '') : ''}${eur(p)}</div>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }
+function addPin(r, cls, popup) {
+  const s = r.s, m = L.marker([s[6], s[7]], { icon: pinIcon(cls, r.p), zIndexOffset: cls === 'best' ? 1000 : cls === 'lo' ? 500 : 0, title: (s[2] || '') + ' ' + eur(r.p), riseOnHover: true })
+    .bindPopup(popup, popOpts());
+  m.on('click', () => { if (!desk.matches && sState !== 'peek') setSheet('peek'); markCard(s[0]) });
+  m.addTo(layer); markers.set(String(s[0]), m);
+}
+function markCard(id) {
+  for (const li of $('list').querySelectorAll('.st.on')) li.classList.remove('on');
+  const li = $('list').querySelector(`.st[data-id="${CSS.escape(String(id))}"]`);
+  if (li) { li.classList.add('on'); if (desk.matches) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }
+}
+
+function drawMap(rows, cheap, lat, lng, R) {
+  if (!ensureMap()) return;
+  const acc = getComputedStyle(document.documentElement).getPropertyValue('--acc-bg').trim() || '#f9ab00';
+  L.circle([lat, lng], { radius: R * 1000, color: acc, weight: 1.5, opacity: .6, dashArray: '4 6', fillColor: acc, fillOpacity: .05, interactive: false }).addTo(layer);
+  L.marker([lat, lng], { icon: meIcon(), interactive: false, zIndexOffset: -100 }).addTo(layer);
   const ps = rows.map(r => r.p).sort((a, b) => a - b);
   const lo = ps[Math.floor(ps.length / 3)], hi = ps[Math.floor(ps.length * 2 / 3)];
-  const shown = rows.slice(0, 150);
-  for (const r of shown) {
+  for (const r of rows.slice(0, 150)) {
     const s = r.s, cls = r === cheap ? 'best' : r.p <= lo ? 'lo' : r.p >= hi ? 'hi' : '';
-    const m = L.marker([s[6], s[7]], {
-      icon: L.divIcon({ className: '', html: `<div class="pin ${cls}">${eur(r.p)}</div>`, iconSize: [0, 0], iconAnchor: [0, 0] }),
-      zIndexOffset: r === cheap ? 1000 : cls === 'lo' ? 500 : 0, title: (s[2] || '') + ' ' + eur(r.p),
-    }).bindPopup(`<b>${esc(s[2] || 'Distributore')}</b> · ${esc(s[1])}<br>${eur(r.p)} €/l ${r.self ? 'self' : 'servito'} · ${esc(km(r.d))}<br><small>comunicato il ${esc(fmtDate(r.dt))}</small><br><a href="${navUrl(s)}" target="_blank" rel="noopener">Portami qui</a>`);
-    m.addTo(layer); markers.set(String(s[0]), m);
+    addPin(r, cls, `<b>${esc(s[2] || 'Distributore')}</b><br><span class="pp num">${eur(r.p)} €</span> ${r.self ? 'self' : 'servito'} · ${esc(km(r.d))}<br><small>prezzo del ${esc(fmtDate(r.dt))}</small><br><a class="btn pri" href="${navUrl(s)}" target="_blank" rel="noopener">${ic('nav')}Portami qui</a>`);
   }
   map.invalidateSize();
-  map.fitBounds(L.latLng(lat, lng).toBounds(R * 2000), { padding: [8, 8] });
+  map.fitBounds(L.latLng(lat, lng).toBounds(R * 2000), fitPad());
 }
 
 let renderSeq = 0;
 function render() {
   for (const k of ['view', 'fuel', 'mode', 'radius', 'sort', 'prem', 'maxdev', 'liters', 'cons']) store.set(k, S[k]);
-  setSeg('fuel', S.fuel); setSeg('mode', S.mode); setSeg('view', S.view);
+  setSeg('fuel', S.fuel);
   document.documentElement.dataset.fuel = S.fuel;
   const R = S.view === 'route';
   document.body.classList.toggle('view-route', R);
   $('route').hidden = !R; $('find').hidden = R;
+  $('radius-c').hidden = R; $('maxdev-c').hidden = !R;
   for (const o of $('sort').options) o.hidden = R ? o.value === 'dist' : (o.value === 'cost' || o.value === 'along' || o.value === 'time');
   if (R && S.sort === 'dist') S.sort = 'cost';
   if (!R && (S.sort === 'cost' || S.sort === 'along' || S.sort === 'time')) S.sort = 'price';
-  $('radius').value = S.radius; $('sort').value = S.sort; $('prem').checked = S.prem;
+  $('mode').value = S.mode; $('radius').value = S.radius; $('sort').value = S.sort; $('prem').setAttribute('aria-pressed', !!S.prem);
   $('maxdev').value = S.maxdev; $('liters').value = S.liters; $('cons').value = S.cons;
+  layout();
   if (!meta) return;
   const seq = ++renderSeq;
   return R ? renderRoute(seq) : renderNear(seq);
@@ -357,8 +547,26 @@ function bestFuel(t, names, s, F) {
   return best;
 }
 
+function card(r, best, mid, extra, acts) {
+  const s = r.s;
+  return `<li class="st${r === best ? ' best' : ''}" data-id="${esc(s[0])}">
+      <h3>${esc(s[2] || 'Distributore')} <span>· ${esc(s[1])}</span>${r === best ? `<span class="badge">${S.view === 'route' ? 'conviene' : 'più basso'}</span>` : ''}</h3>
+      <div class="price num">${eur(r.p)}<small>€</small><span>${r.self ? 'self' : 'servito'}${!FUEL[S.fuel].base(r.name.toLowerCase()) ? ' · ' + esc(r.name) : ''}</span></div>
+      <div class="addr">${s[3] ? esc(s[3]) + ', ' + esc(s[4]) + ' (' + esc(s[5]) + ')' : 'Indirizzo non disponibile'}</div>
+      ${extra}
+      <div class="meta">${mid}</div>
+      ${spark(r.h, r.days)}
+      <div class="acts">${acts}<button type="button" class="btn onmap" data-id="${esc(s[0])}">${ic('pin')}Sulla mappa</button></div>
+    </li>`;
+}
+
 async function renderNear(seq) {
-  if (!S.pos) { emptyBoard('', 'Usa la tua posizione o cerca un comune per vedere i distributori vicini.'); return }
+  if (!S.pos) {
+    ensureMap() && map.setView([42.3, 12.6], 6);
+    status('Distributori vicino a te');
+    emptyBoard('', 'Usa la tua posizione o cerca un comune per vedere i prezzi dei distributori qui intorno.', true);
+    $('list').hidden = true; return;
+  }
   const [lat, lng] = S.pos, R = +S.radius, F = FUEL[S.fuel];
   status('Cerco i distributori…');
   const tiles = await tilesFor(lat, lng, R);
@@ -368,15 +576,7 @@ async function renderNear(seq) {
     const names = t.f.map(n => n.toLowerCase().trim());
     for (const s of t.s) {
       const d = dist(lat, lng, s[6], s[7]); if (d > R) continue;
-      let best = null;
-      for (const [fi, p, self, dt] of s[9]) {
-        const n = names[fi];
-        if (S.mode === 'self' && !self) continue;
-        if (S.mode === 'serv' && self) continue;
-        const isBase = F.base(n);
-        if (!isBase && !(S.prem && F.prem(n))) { continue }
-        if (!best || p < best.p) best = { p, self, dt, name: t.f[fi] };
-      }
+      const best = bestFuel(t, names, s, F);
       if (best) rows.push({ s, d, ...best, h: t.h && t.h.s[s[0]] && t.h.s[s[0]][HKEY[S.fuel]], days: t.h && t.h.giorni });
     }
   }
@@ -388,40 +588,35 @@ async function renderNear(seq) {
   const where = S.place ? ` da ${S.place}` : '';
   if (!rows.length) {
     $('list').innerHTML = ''; $('list').hidden = true;
+    status('Nessun distributore');
     emptyBoard('', `Nessun distributore con ${esc(F.label)} ${S.mode === 'self' ? 'self ' : S.mode === 'serv' ? 'servito ' : ''}entro ${R} km${esc(where)}. Prova ad allargare il raggio.`);
-    status('');
-    if (map) { layer.clearLayers(); }
+    if (ensureMap()) { L.marker([lat, lng], { icon: meIcon(), interactive: false }).addTo(layer); map.setView([lat, lng], 12) }
     return;
   }
   const cheap = rows.reduce((m, r) => r.p < m.p ? r : m, rows[0]);
   const near = rows.reduce((m, r) => r.d < m.d ? r : m, rows[0]);
   const avg = rows.reduce((t, r) => t + r.p, 0) / rows.length;
   const save = (avg - cheap.p) * 50;
-  $('board').innerHTML = `<section class="box board">
-    <div class="best-p"><div class="lbl">Più economico · ${esc(F.label)} entro ${R} km</div>
+  $('board').innerHTML = `<section class="hero">
+    <div class="hp"><div class="lbl">Più economico · ${esc(F.label)} ${S.mode === 'serv' ? 'servito' : S.mode === 'self' ? 'self' : ''} entro ${R} km</div>
       <div class="big num">${eur(cheap.p)}<small>€/l</small></div>
-      <div class="who">${esc(cheap.s[2] || cheap.s[1])} <span>· ${esc(cheap.s[4] || cheap.s[1])} · ${esc(km(cheap.d))}</span></div>
-      <a class="btn" href="${navUrl(cheap.s)}" target="_blank" rel="noopener">Indicazioni</a></div>
+      <div class="who">${esc(cheap.s[2] || cheap.s[1])}<span>${esc(cheap.s[3] ? cheap.s[3] + ', ' : '')}${esc(cheap.s[4] || cheap.s[1])} · ${esc(km(cheap.d))}</span></div>
+      <div class="acts"><a class="btn pri" href="${navUrl(cheap.s)}" target="_blank" rel="noopener">${ic('nav')}Indicazioni</a><button type="button" class="btn onmap" data-id="${esc(cheap.s[0])}">${ic('pin')}Sulla mappa</button></div></div>
     <dl class="stats">
-      <div><dt>Media (${rows.length} distributori)</dt><dd class="num">${eur(avg)} €</dd></div>
+      <div><dt>Media di ${rows.length} distributori</dt><dd class="num">${eur(avg)} €</dd></div>
       <div><dt>Il più vicino</dt><dd class="num">${eur(near.p)} €<small>${esc(near.s[2] || near.s[1])} · ${esc(km(near.d))}</small></dd></div>
       ${save >= 0.5 ? `<div class="save"><dt>Pieno da 50 l al più economico</dt><dd class="num">−${save.toFixed(2).replace('.', ',')} €<small>rispetto alla media</small></dd></div>` : ''}
     </dl></section>`;
   drawMap(rows, cheap, lat, lng, R);
   const estr = meta.tempo_reale ? new Date(meta.tempo_reale).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }) : meta.estrazione;
-  $('list').innerHTML = rows.slice(0, 80).map((r, i) => {
+  $('list').innerHTML = rows.slice(0, 80).map(r => {
     const s = r.s, age = dayDiff(r.dt, estr), old = age > 7;
-    return `<li class="st${r === cheap ? ' best' : ''}">
-      <h3>${esc(s[2] || 'Distributore')} <span>· ${esc(s[1])}</span></h3>
-      <div class="price num">${eur(r.p)}<small>€</small><span>${r.self ? 'self' : 'servito'}${r.name.toLowerCase() !== S.fuel && !FUEL[S.fuel].base(r.name.toLowerCase()) ? ' · ' + esc(r.name) : ''}</span></div>
-      <div class="addr">${s[3] ? esc(s[3]) + ', ' + esc(s[4]) + ' (' + esc(s[5]) + ')' : 'Indirizzo non disponibile'}</div>
-      <div class="meta"><span class="num">${esc(km(r.d))}</span><span class="${old ? 'old' : ''}">prezzo del ${esc(fmtDate(r.dt))}${old ? ` (${age} giorni fa)` : ''}</span>${s[8] ? '<span>autostradale</span>' : ''}</div>
-      ${spark(r.h, r.days)}
-      <div class="acts"><button class="onmap" data-id="${esc(s[0])}">Mappa</button><a href="${navUrl(s)}" target="_blank" rel="noopener">Indicazioni</a></div>
-    </li>`;
-  }).join('');
+    return card(r, cheap,
+      `<span class="num">${esc(km(r.d))}</span><span class="${old ? 'old' : ''}">prezzo del ${esc(fmtDate(r.dt))}${old ? ` (${age} giorni fa)` : ''}</span>${s[8] ? '<span>autostradale</span>' : ''}`,
+      '', `<a class="btn" href="${navUrl(s)}" target="_blank" rel="noopener">${ic('nav')}Indicazioni</a>`);
+  }).join('') + (rows.length > 80 ? `<li class="more">Mostro i primi 80 di ${rows.length}.</li>` : '');
   $('list').hidden = false;
-  status(`${rows.length} distributori entro ${R} km${where}${rows.length > 80 ? ', mostro i primi 80' : ''}.`);
+  status(`${rows.length} distributori entro ${R} km${where}`);
 }
 
 // ---------- Sul percorso ----------
@@ -438,18 +633,6 @@ function navWith(r) {
   const rt = RT.route, onRoad = r.snap && !r.left && (r.exact ? r.dev.km < 0.3 : r.d < 0.12);
   const w = onRoad ? r.snap : [r.s[6], r.s[7]];
   return `https://www.google.com/maps/dir/?api=1${rt.fromIsMe ? '' : '&origin=' + fx(rt.from[0]) + ',' + fx(rt.from[1])}&destination=${fx(rt.to[0])},${fx(rt.to[1])}&waypoints=${fx(w[0])},${fx(w[1])}&travelmode=driving`;
-}
-
-function ensureMap() {
-  if (!window.L) return false;
-  const el = $('map'); el.hidden = false; document.body.classList.add('has-map');
-  if (!map) {
-    map = L.map(el, { zoomControl: true, attributionControl: true, zoomSnap: 0.25 });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
-    layer = L.layerGroup().addTo(map);
-  }
-  layer.clearLayers(); markers.clear();
-  return true;
 }
 
 function herePos() {
@@ -492,7 +675,7 @@ function wireSearch(id, key) {
         if (!r.ok) throw new Error('photon ' + r.status);
         items = toPlaces(await r.json());
         ul.innerHTML = items.map((it, i) => `<li><button type="button" data-i="${i}">${esc(it.main)}${it.sub ? `<br><small>${esc(it.sub)}</small>` : ''}</button></li>`).join('');
-        ul.hidden = !items.length;
+        ul.hidden = !items.length || document.activeElement !== inp;
       } catch (e) { if (e.name !== 'AbortError') status('Ricerca indirizzi non disponibile al momento.', true) }
     }, 350);
   });
@@ -613,6 +796,7 @@ async function exactDetour(a, b, s) {
 
 function routeMsg(t, err) { status(t, err); emptyBoard('', (err ? '⚠ ' : '') + esc(t)) }
 async function planRoute() {
+  $('from-s').hidden = $('to-s').hidden = true;
   for (const [key, id] of [['to', 'to'], ['from', 'from']]) {
     const q = $(id).value.trim();
     if (RT[key] || !q) continue;
@@ -636,15 +820,18 @@ async function planRoute() {
     RT.route = { ...rt, from, to: RT.to.pos, fromIsMe: !RT.from, prep: prepRoute(rt.coords) };
     RT.key = ll(from) + ';' + ll(RT.to.pos);
   } catch (e) { routeMsg('Non riesco a calcolare il percorso in questo momento. Riprova tra poco.', true); return }
+  document.activeElement?.blur?.(); $('from-s').hidden = $('to-s').hidden = true;
+  if (!desk.matches) setSheet('peek');
   render();
 }
 
 async function renderRoute(seq) {
   const F = FUEL[S.fuel];
   if (!RT.route) {
-    ensureMap() && map.setView([42.5, 12.5], 5.5);
+    ensureMap() && map.setView([42.3, 12.6], 6);
+    status('Rifornimento sul percorso');
     emptyBoard('', 'Imposta la destinazione (e la partenza, se non è dove sei ora) e premi “Trova sul percorso”. Ti mostro dove conviene fermarti, comprese le piccole deviazioni.');
-    $('list').hidden = true; status(''); return;
+    $('list').hidden = true; return;
   }
   const R = RT.route.prep, maxDev = +S.maxdev, L = +S.liters || 40, cons = +S.cons || 6;
   const corridor = maxDev / 2.4;          // distanza in linea d'aria compatibile con la deviazione massima
@@ -682,7 +869,7 @@ async function renderRoute(seq) {
   const costOf = r => r.p * L + r.dev.km * cons / 100 * r.p;
   for (const r of rows) r.cost = costOf(r);
   rows.sort((a, b) => a.cost - b.cost);
-  // deviazione vera sul percorso stradale per i 6 più convenienti
+  // deviazione vera sul percorso stradale per gli 8 più convenienti
   const top = rows.slice(0, 8);   // servizi gratuiti: max 1 richiesta al secondo
   for (let i = 0; i < top.length; i++) {
     if (seq !== renderSeq) return;
@@ -701,8 +888,9 @@ async function renderRoute(seq) {
   const tot = `${km(RT.route.dist)}, ${mins(RT.route.dur)}`;
   if (!rows.length) {
     $('list').innerHTML = ''; $('list').hidden = true;
+    status('Nessun distributore sul percorso');
     emptyBoard('', `Nessun distributore con ${esc(F.label)} entro una deviazione di ${maxDev} km sul percorso (${esc(tot)}). Prova ad aumentare la deviazione.`);
-    drawRoute([], null); status(''); return;
+    drawRoute([], null); return;
   }
   const best = rows[0];
   const onRoute = rows.filter(r => r.dev.km < 0.5);
@@ -711,60 +899,51 @@ async function renderRoute(seq) {
   const saveAvg = avg * L - best.cost;
   const trip = r => `${mins(RT.route.dur + r.dev.sec)} · ${km(RT.route.dist + r.dev.km)}${r.exact || r.dev.km < 0.3 ? '' : ' (stima)'}`;
   const devTxt = r => r.dev.km < 0.3 ? 'sul percorso, nel tuo senso di marcia' : `+${km(r.dev.km)} · +${mins(r.dev.sec)}${r.exact ? '' : r.left ? ' (stima: lato opposto)' : ' (stima)'}`;
-  $('board').innerHTML = `<section class="box board">
-    <div class="best-p"><div class="lbl">Dove conviene fermarsi · ${esc(F.label)}, ${L} litri</div>
+  $('board').innerHTML = `<section class="hero">
+    <div class="hp"><div class="lbl">Dove conviene fermarsi · ${esc(F.label)}, ${L} litri</div>
       <div class="big num">${eur(best.p)}<small>€/l</small></div>
-      <div class="who">${esc(best.s[2] || best.s[1])} <span>· ${esc(best.s[4] || best.s[1])} · al km ${Math.round(best.along)} · ${esc(devTxt(best))}</span></div>
-      <a class="btn pri" href="${navWith(best)}" target="_blank" rel="noopener">Naviga con questa sosta</a></div>
+      <div class="who">${esc(best.s[2] || best.s[1])}<span>${esc(best.s[4] || best.s[1])} · al km ${Math.round(best.along)} · ${esc(devTxt(best))}</span></div>
+      <div class="acts"><a class="btn pri" href="${navWith(best)}" target="_blank" rel="noopener">${ic('nav')}Naviga con questa sosta</a><button type="button" class="btn onmap" data-id="${esc(best.s[0])}">${ic('pin')}Sulla mappa</button></div></div>
     <dl class="stats">
       <div><dt>Percorso più veloce</dt><dd class="num">${esc(tot)}<small>${RT.route.via?.length ? 'via ' + esc(RT.route.via.join(', ')) + ' · ' : ''}verso ${esc(RT.to.label)}</small></dd></div>
-      <div><dt>Viaggio con questa sosta</dt><dd class="num">${esc(trip(best))}<small>${best.dev.sec >= 30 ? '+' + esc(mins(best.dev.sec)) + ' rispetto al percorso senza soste' : 'nessun allungamento'} · tempo di guida, rifornimento escluso</small></dd></div>
+      <div><dt>Viaggio con questa sosta</dt><dd class="num">${esc(trip(best))}<small>${best.dev.sec >= 30 ? '+' + esc(mins(best.dev.sec)) + ' rispetto al percorso senza soste' : 'nessun allungamento'} · rifornimento escluso</small></dd></div>
       <div><dt>Costo della sosta</dt><dd class="num">${best.cost.toFixed(2).replace('.', ',')} €<small>${L} l${best.dev.km >= 0.3 ? ' + carburante della deviazione' : ''}</small></dd></div>
       ${saveAvg >= 0.5 ? `<div class="save"><dt>Rispetto alla media sul percorso</dt><dd class="num">−${saveAvg.toFixed(2).replace('.', ',')} €<small>media ${eur(avg)} €/l su ${rows.length} distributori</small></dd></div>` : ''}
       ${firstOn && firstOn !== best ? `<div><dt>Primo sul percorso, senza deviare</dt><dd class="num">${eur(firstOn.p)} €<small>${esc(firstOn.s[2] || firstOn.s[1])} · km ${Math.round(firstOn.along)}</small></dd></div>` : ''}
     </dl></section>`;
   rows.sort(cmp[S.sort] || cmp.cost);
   drawRoute(rows, best);
-  $('list').innerHTML = rows.slice(0, 80).map(r => {
-    const s = r.s;
-    return `<li class="st${r === best ? ' best' : ''}">
-      <h3>${esc(s[2] || 'Distributore')} <span>· ${esc(s[1])}</span></h3>
-      <div class="price num">${eur(r.p)}<small>€</small><span>${r.self ? 'self' : 'servito'}${!FUEL[S.fuel].base(r.name.toLowerCase()) ? ' · ' + esc(r.name) : ''}</span></div>
-      <div class="addr">${s[3] ? esc(s[3]) + ', ' + esc(s[4]) + ' (' + esc(s[5]) + ')' : 'Indirizzo non disponibile'}</div>
-      <div class="cost">sosta <b class="num">${r.cost.toFixed(2).replace('.', ',')} €</b><br>viaggio <b class="num">${esc(mins(RT.route.dur + r.dev.sec))}</b></div>
-      <div class="meta"><span class="num">km ${Math.round(r.along)}</span><span class="dev${r.exact ? '' : ' est'}">${esc(devTxt(r))}</span><span class="num">totale ${esc(trip(r))}</span><span>prezzo del ${esc(fmtDate(r.dt))}</span>${s[8] ? '<span>autostradale</span>' : ''}</div>
-      ${spark(r.h, r.days)}
-      <div class="acts"><button class="onmap" data-id="${esc(s[0])}">Mappa</button><a href="${navWith(r)}" target="_blank" rel="noopener">Naviga con sosta</a></div>
-    </li>`;
-  }).join('');
+  $('list').innerHTML = rows.slice(0, 80).map(r => card(r, best,
+    `<span class="num">km ${Math.round(r.along)}</span><span class="dev${r.exact ? '' : ' est'}">${esc(devTxt(r))}</span><span class="num">totale ${esc(trip(r))}</span><span>prezzo del ${esc(fmtDate(r.dt))}</span>${r.s[8] ? '<span>autostradale</span>' : ''}`,
+    `<div class="cost">sosta <b class="num">${r.cost.toFixed(2).replace('.', ',')} €</b><br>viaggio <b class="num">${esc(mins(RT.route.dur + r.dev.sec))}</b></div>`,
+    `<a class="btn" href="${navWith(r)}" target="_blank" rel="noopener">${ic('nav')}Naviga con sosta</a>`)).join('')
+    + (rows.length > 80 ? `<li class="more">Mostro i primi 80 di ${rows.length}.</li>` : '');
   $('list').hidden = false;
-  status(`${rows.length} distributori lungo il percorso con deviazione fino a ${maxDev} km${rows.length > 80 ? ', mostro i primi 80' : ''}.`);
+  status(`${rows.length} distributori sul percorso, deviazione fino a ${maxDev} km`);
 }
 
 function drawRoute(rows, best) {
   if (!ensureMap()) return;
-  const line = L.polyline(RT.route.coords, { color: '#1c6dd0', weight: 5, opacity: .75 }).addTo(layer);
-  const dot = (p, t) => L.marker(p, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }), title: t, zIndexOffset: -100 }).addTo(layer);
-  dot(RT.route.from, 'Partenza'); dot(RT.route.to, 'Arrivo');
+  L.polyline(RT.route.coords, { color: '#fff', weight: 9, opacity: .9, interactive: false }).addTo(layer);
+  const line = L.polyline(RT.route.coords, { color: '#1a73e8', weight: 6, opacity: 1, interactive: false }).addTo(layer);
+  L.marker(RT.route.from, { icon: L.divIcon({ className: '', html: '<div class="endpt"></div>', iconSize: [14, 14], iconAnchor: [7, 7] }), title: 'Partenza', zIndexOffset: -100 }).addTo(layer);
+  L.marker(RT.route.to, { icon: L.divIcon({ className: '', html: `<div class="endpt to">${ic('pin', '')}</div>`, iconSize: [28, 28], iconAnchor: [14, 16] }), title: 'Arrivo', zIndexOffset: -100 }).addTo(layer);
   const cs = rows.map(r => r.cost).sort((a, b) => a - b);
   const lo = cs[Math.floor(cs.length / 3)], hi = cs[Math.floor(cs.length * 2 / 3)];
   for (const r of rows.slice(0, 150)) {
     const s = r.s, cls = r === best ? 'best' : r.cost <= lo ? 'lo' : r.cost >= hi ? 'hi' : '';
-    const m = L.marker([s[6], s[7]], {
-      icon: L.divIcon({ className: '', html: `<div class="pin ${cls}">${eur(r.p)}</div>`, iconSize: [0, 0], iconAnchor: [0, 0] }),
-      zIndexOffset: r === best ? 1000 : cls === 'lo' ? 500 : 0, title: (s[2] || '') + ' ' + eur(r.p),
-    }).bindPopup(`<b>${esc(s[2] || 'Distributore')}</b> · ${esc(s[1])}<br>${eur(r.p)} €/l ${r.self ? 'self' : 'servito'} · km ${Math.round(r.along)}<br>deviazione ${r.dev.km < 0.3 ? 'nessuna' : '+' + esc(km(r.dev.km)) + (r.exact ? '' : ' (stima)')} · sosta ${r.cost.toFixed(2).replace('.', ',')} €<br>viaggio totale ${esc(mins(RT.route.dur + r.dev.sec))} · ${esc(km(RT.route.dist + r.dev.km))}<br><small>prezzo del ${esc(fmtDate(r.dt))}</small><br><a href="${navWith(r)}" target="_blank" rel="noopener">Naviga con questa sosta</a>`);
-    m.addTo(layer); markers.set(String(s[0]), m);
+    addPin(r, cls, `<b>${esc(s[2] || 'Distributore')}</b> · ${esc(s[1])}<br><span class="pp num">${eur(r.p)} €</span> ${r.self ? 'self' : 'servito'} · km ${Math.round(r.along)}<br>deviazione ${r.dev.km < 0.3 ? 'nessuna' : '+' + esc(km(r.dev.km)) + (r.exact ? '' : ' (stima)')} · sosta ${r.cost.toFixed(2).replace('.', ',')} €<br>viaggio totale ${esc(mins(RT.route.dur + r.dev.sec))} · ${esc(km(RT.route.dist + r.dev.km))}<br><small>prezzo del ${esc(fmtDate(r.dt))}</small><br><a class="btn pri" href="${navWith(r)}" target="_blank" rel="noopener">${ic('nav')}Naviga con questa sosta</a>`);
   }
   map.invalidateSize();
-  map.fitBounds(line.getBounds(), { padding: [16, 16] });
+  map.fitBounds(line.getBounds(), fitPad(24));
 }
 
 function locate() {
   if (!navigator.geolocation) { status('Il browser non supporta la geolocalizzazione: cerca un comune.', true); return }
   status('Rilevo la tua posizione…');
   navigator.geolocation.getCurrentPosition(p => {
-    S.pos = [p.coords.latitude, p.coords.longitude]; S.place = ''; store.set('asked', true); if (S.view === 'near') render();
+    S.pos = [p.coords.latitude, p.coords.longitude]; S.place = ''; store.set('asked', true); $('q').value = '';
+    if (S.view === 'near') { if (!desk.matches) setSheet('peek'); render() }
   }, e => {
     status(e.code === 1 ? 'Permesso di posizione negato. Puoi cercare un comune qui sopra.' : 'Posizione non disponibile. Riprova o cerca un comune.', true);
   }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 120000 });
@@ -775,33 +954,54 @@ async function loadComuni() {
   try { comuni = await getJSON('data/comuni.json') } catch { comuni = [] ; return }
   $('comuni').innerHTML = comuni.map(c => `<option value="${esc(c[0] + ' (' + c[1] + ')')}">`).join('');
 }
-
-$('gps').addEventListener('click', locate);
-wireSearch('from', 'from'); wireSearch('to', 'to');
-$('view').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.v !== S.view) { S.view = b.dataset.v; S.sort = S.view === 'route' ? 'cost' : 'price'; render() } });
-$('route').addEventListener('submit', e => { e.preventDefault(); planRoute() });
-$('maxdev').addEventListener('change', e => { S.maxdev = e.target.value; render() });
-for (const id of ['liters', 'cons']) $(id).addEventListener('change', e => { const v = parseFloat(String(e.target.value).replace(',', '.')); if (v > 0) { S[id] = v; render() } });
-$('list').addEventListener('click', e => {
-  const b = e.target.closest('.onmap'); if (!b || !map) return;
-  const m = markers.get(b.dataset.id); if (!m) { status('Questo distributore è fuori dai 150 mostrati sulla mappa.'); return }
-  $('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
-  map.setView(m.getLatLng(), Math.max(map.getZoom(), 15)); m.openPopup();
-});
-$('q').addEventListener('focus', loadComuni);
-$('q').addEventListener('change', async () => {
+async function pickComune() {
   await loadComuni();
   const v = $('q').value.trim().toLowerCase(); if (!v) return;
   const c = comuni.find(c => (c[0] + ' (' + c[1] + ')').toLowerCase() === v) || comuni.find(c => c[0].toLowerCase() === v) || comuni.find(c => c[0].toLowerCase().startsWith(v));
   if (!c) { status('Comune non trovato.', true); return }
-  S.pos = [c[2], c[3]]; S.place = c[0]; render();
+  S.pos = [c[2], c[3]]; S.place = c[0]; $('q').blur();
+  if (!desk.matches) setSheet('peek');
+  render();
+}
+
+$('gps').addEventListener('click', locate);
+$('me').addEventListener('click', () => {
+  if (S.view === 'near' && S.pos && !S.place && map) { map.flyTo(S.pos, Math.max(map.getZoom(), 14)); return }
+  if (S.view === 'route') { if (RT.route && map) map.fitBounds(L.polyline(RT.route.coords).getBounds(), fitPad(24)); return }
+  locate();
 });
-for (const [id, key] of [['fuel', 'fuel'], ['mode', 'mode']])
-  $(id).addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S[key] = b.dataset.v; render() } });
+$('board').addEventListener('click', e => { if (e.target.closest('[data-act=gps]')) locate() });
+wireSearch('from', 'from'); wireSearch('to', 'to');
+const setView = v => { if (v === S.view) return; S.view = v; S.sort = v === 'route' ? 'cost' : 'price'; if (!desk.matches) setSheet('half'); render(); if (v === 'route' && !RT.to) $('to').focus() };
+$('toRoute').addEventListener('click', () => setView('route'));
+$('back').addEventListener('click', () => setView('near'));
+$('swap').addEventListener('click', () => {
+  [RT.from, RT.to] = [RT.to, RT.from];
+  const a = $('from').value; $('from').value = $('to').value; $('to').value = a;
+  for (const k of ['from', 'to']) { $(k).classList.toggle('ok', !!RT[k]); store.set(k === 'from' ? 'rfrom' : 'rto', RT[k]) }
+});
+$('route').addEventListener('submit', e => { e.preventDefault(); planRoute() });
+$('find').addEventListener('submit', e => { e.preventDefault(); pickComune() });
+$('maxdev').addEventListener('change', e => { S.maxdev = e.target.value; render() });
+for (const id of ['liters', 'cons']) $(id).addEventListener('change', e => { const v = parseFloat(String(e.target.value).replace(',', '.')); if (v > 0) { S[id] = v; render() } });
+sheet.addEventListener('click', e => {
+  const b = e.target.closest('.onmap'), li = e.target.closest('.st');
+  if (!b && (!li || e.target.closest('a,button'))) return;
+  const id = (b || li).dataset.id, m = markers.get(id);
+  if (!map) return;
+  if (!m) { status('Questo distributore è fuori dai 150 mostrati sulla mappa.'); return }
+  markCard(id); focusOn(m);
+});
+$('q').addEventListener('focus', loadComuni);
+$('q').addEventListener('change', pickComune);
+$('fuel').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.fuel = b.dataset.v; render() } });
+$('mode').addEventListener('change', e => { S.mode = e.target.value; render() });
 $('radius').addEventListener('change', e => { S.radius = e.target.value; render() });
 $('sort').addEventListener('change', e => { S.sort = e.target.value; render() });
-$('prem').addEventListener('change', e => { S.prem = e.target.checked; render() });
+$('prem').addEventListener('click', () => { S.prem = !S.prem; render() });
 
+setSheet(desk.matches ? 'full' : 'half', false);
+ensureMap();
 loadMeta().then(async () => {
   render();
   try {
