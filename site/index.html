@@ -460,6 +460,13 @@ function placeLabel(pr) {
   if (c && !a.includes(c)) a.push(c);
   return { main: a.join(', ') || c, sub: [pr.state, pr.country !== 'Italia' ? pr.country : ''].filter(Boolean).join(', ') };
 }
+function toPlaces(j) { return (j.features || []).map(f => ({ pos: [f.geometry.coordinates[1], f.geometry.coordinates[0]], ...placeLabel(f.properties || {}) })) }
+async function geocode(q) {
+  const near = S.pos ? `&lat=${S.pos[0]}&lon=${S.pos[1]}` : '';
+  const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=1&bbox=6.5,35.4,18.6,47.2${near}`);
+  if (!r.ok) throw new Error('photon ' + r.status);
+  return toPlaces(await r.json())[0] || null;
+}
 function wireSearch(id, key) {
   const inp = $(id), ul = $(id + '-s');
   let timer = 0, ctrl = null, items = [];
@@ -473,9 +480,9 @@ function wireSearch(id, key) {
       try {
         ctrl?.abort(); ctrl = new AbortController();
         const near = S.pos ? `&lat=${S.pos[0]}&lon=${S.pos[1]}` : '';
-        const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lang=it&bbox=6.5,35.4,18.6,47.2${near}`, { signal: ctrl.signal });
-        const j = await r.json();
-        items = (j.features || []).map(f => ({ pos: [f.geometry.coordinates[1], f.geometry.coordinates[0]], ...placeLabel(f.properties || {}) }));
+        const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&bbox=6.5,35.4,18.6,47.2${near}`, { signal: ctrl.signal });
+        if (!r.ok) throw new Error('photon ' + r.status);
+        items = toPlaces(await r.json());
         ul.innerHTML = items.map((it, i) => `<li><button type="button" data-i="${i}">${esc(it.main)}${it.sub ? `<br><small>${esc(it.sub)}</small>` : ''}</button></li>`).join('');
         ul.hidden = !items.length;
       } catch (e) { if (e.name !== 'AbortError') status('Ricerca indirizzi non disponibile al momento.', true) }
@@ -540,19 +547,31 @@ async function exactDetour(a, b, s) {
   return v;
 }
 
+function routeMsg(t, err) { status(t, err); emptyBoard('', (err ? '⚠ ' : '') + esc(t)) }
 async function planRoute() {
-  if (!RT.to) { status('Scegli la destinazione dai suggerimenti.', true); $('to').focus(); return }
+  for (const [key, id] of [['to', 'to'], ['from', 'from']]) {
+    const q = $(id).value.trim();
+    if (RT[key] || !q) continue;
+    routeMsg('Cerco “' + q + '”…');
+    try {
+      const it = await geocode(q);
+      if (!it) { routeMsg('Non trovo “' + q + '”: prova a scrivere anche la città.', true); $(id).focus(); return }
+      RT[key] = { pos: it.pos, label: it.main }; store.set(key === 'from' ? 'rfrom' : 'rto', RT[key]);
+      $(id).value = it.main; $(id).classList.add('ok');
+    } catch { routeMsg('Ricerca indirizzi non disponibile al momento. Riprova tra poco.', true); return }
+  }
+  if (!RT.to) { routeMsg('Scrivi la destinazione.', true); $('to').focus(); return }
   let from = RT.from?.pos;
   if (!from) {
-    status('Rilevo la tua posizione di partenza…');
-    try { from = await herePos() } catch { status('Posizione non disponibile: scrivi un indirizzo di partenza.', true); return }
+    routeMsg('Rilevo la tua posizione di partenza…');
+    try { from = await herePos() } catch { routeMsg('Posizione non disponibile: scrivi un indirizzo di partenza.', true); return }
   }
-  status('Calcolo il percorso…');
+  routeMsg('Calcolo il percorso…');
   try {
     const rt = await fetchRoute(from, RT.to.pos);
     RT.route = { ...rt, from, to: RT.to.pos, fromIsMe: !RT.from, prep: prepRoute(rt.coords) };
     RT.key = ll(from) + ';' + ll(RT.to.pos);
-  } catch (e) { status('Non riesco a calcolare il percorso in questo momento. Riprova tra poco.', true); return }
+  } catch (e) { routeMsg('Non riesco a calcolare il percorso in questo momento. Riprova tra poco.', true); return }
   render();
 }
 
@@ -601,7 +620,7 @@ async function renderRoute(seq) {
   const top = rows.slice(0, 6);   // server OSRM dimostrativo: max 1 richiesta al secondo
   for (let i = 0; i < top.length; i++) {
     if (seq !== renderSeq) return;
-    status(`Verifico le deviazioni sul percorso vero (${i + 1}/${top.length})…`);
+    routeMsg(`Verifico le deviazioni sul percorso vero (${i + 1}/${top.length})…`);
     try {
       const k = RT.key + '|' + top[i].s[0], cached = RT.detours.has(k);
       top[i].dev = await exactDetour(RT.route.from, RT.route.to, top[i].s); top[i].exact = true; top[i].cost = costOf(top[i]);
