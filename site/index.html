@@ -672,9 +672,9 @@ async function renderRoute(seq) {
       const nr = nearestOnRoute(R, lookup, s[6], s[7]);
       if (!nr || nr.d > corridor) continue;
       const best = bestFuel(t, names, s, F); if (!best) continue;
-      // sul lato sinistro (carreggiata opposta o svolta a sinistra): serve un'inversione, la stimo in ~2 km
+      // sul lato sinistro (carreggiata opposta o svolta a sinistra): serve un'inversione, la stimo in ~3 km
       const opp = nr.left && nr.d > 0.008;
-      const estKm = (nr.d < 0.15 && !opp) ? 0 : Math.max(nr.d * 2.4, opp ? 2 : 0);
+      const estKm = (nr.d < 0.15 && !opp) ? 0 : Math.max(nr.d * 2.4, opp ? 3 : 0);
       rows.push({ s, d: nr.d, left: opp, along: nr.along, snap: nr.snap, ...best, dev: { km: estKm, sec: estKm / 45 * 3600 + (opp ? 60 : 0) }, exact: false,
         h: t.h && t.h.s[s[0]] && t.h.s[s[0]][HKEY[S.fuel]], days: t.h && t.h.giorni });
     }
