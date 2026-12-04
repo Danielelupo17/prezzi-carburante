@@ -430,7 +430,15 @@ const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
 const ll = p => p[1].toFixed(5) + ',' + p[0].toFixed(5);   // OSRM vuole lng,lat
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const mins = s => s < 3570 ? Math.max(1, Math.round(s / 60)) + ' min' : Math.floor(s / 3600) + ' h ' + String(Math.round(s % 3600 / 60)).padStart(2, '0');
-const navWith = (s, from, to) => `https://www.google.com/maps/dir/?api=1${from ? '&origin=' + from[0] + ',' + from[1] : ''}&destination=${to[0]},${to[1]}&waypoints=${s[6]},${s[7]}&travelmode=driving`;
+// Link per Google Maps con il distributore come tappa.
+// Le coordinate MIMIT sono spesso spostate di qualche decina di metri: se il distributore è sul percorso,
+// la tappa va sul punto della strada che si sta già percorrendo, così Google non esce su strade parallele.
+const fx = v => (+v).toFixed(6);
+function navWith(r) {
+  const rt = RT.route, onRoad = r.snap && (r.exact ? r.dev.km < 0.3 : r.d < 0.12);
+  const w = onRoad ? r.snap : [r.s[6], r.s[7]];
+  return `https://www.google.com/maps/dir/?api=1${rt.fromIsMe ? '' : '&origin=' + fx(rt.from[0]) + ',' + fx(rt.from[1])}&destination=${fx(rt.to[0])},${fx(rt.to[1])}&waypoints=${fx(w[0])},${fx(w[1])}&travelmode=driving`;
+}
 
 function ensureMap() {
   if (!window.L) return false;
@@ -524,7 +532,7 @@ function nearestOnRoute(R, lookup, lat, lng) {
     const [x1, y1] = R.pts[i], [x2, y2] = R.pts[i + 1], dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy;
     const t = L2 ? Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / L2)) : 0;
     const d = Math.hypot(x - x1 - t * dx, y - y1 - t * dy);
-    if (!best || d < best.d) best = { d, along: R.cum[i] + t * (R.cum[i + 1] - R.cum[i]) };
+    if (!best || d < best.d) { const a = R.coords[i], b = R.coords[i + 1]; best = { d, along: R.cum[i] + t * (R.cum[i + 1] - R.cum[i]), snap: [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])] } }
   }
   return best;
 }
@@ -609,7 +617,7 @@ async function renderRoute(seq) {
       if (!nr || nr.d > corridor) continue;
       const best = bestFuel(t, names, s, F); if (!best) continue;
       const estKm = nr.d < 0.15 ? 0 : nr.d * 2.4;
-      rows.push({ s, d: nr.d, along: nr.along, ...best, dev: { km: estKm, sec: estKm / 50 * 3600 }, exact: false,
+      rows.push({ s, d: nr.d, along: nr.along, snap: nr.snap, ...best, dev: { km: estKm, sec: estKm / 50 * 3600 }, exact: false,
         h: t.h && t.h.s[s[0]] && t.h.s[s[0]][HKEY[S.fuel]], days: t.h && t.h.giorni });
     }
   }
@@ -648,7 +656,7 @@ async function renderRoute(seq) {
     <div class="best-p"><div class="lbl">Dove conviene fermarsi · ${esc(F.label)}, ${L} litri</div>
       <div class="big num">${eur(best.p)}<small>€/l</small></div>
       <div class="who">${esc(best.s[2] || best.s[1])} <span>· ${esc(best.s[4] || best.s[1])} · al km ${Math.round(best.along)} · ${esc(devTxt(best))}</span></div>
-      <a class="btn pri" href="${navWith(best.s, RT.route.fromIsMe ? null : RT.route.from, RT.route.to)}" target="_blank" rel="noopener">Naviga con questa sosta</a></div>
+      <a class="btn pri" href="${navWith(best)}" target="_blank" rel="noopener">Naviga con questa sosta</a></div>
     <dl class="stats">
       <div><dt>Percorso</dt><dd class="num">${esc(tot)}<small>verso ${esc(RT.to.label)}</small></dd></div>
       <div><dt>Costo della sosta</dt><dd class="num">${best.cost.toFixed(2).replace('.', ',')} €<small>${L} l${best.dev.km >= 0.3 ? ' + carburante della deviazione' : ''}</small></dd></div>
@@ -666,7 +674,7 @@ async function renderRoute(seq) {
       <div class="cost">sosta <b class="num">${r.cost.toFixed(2).replace('.', ',')} €</b></div>
       <div class="meta"><span class="num">km ${Math.round(r.along)}</span><span class="dev${r.exact ? '' : ' est'}">${esc(devTxt(r))}</span><span>prezzo del ${esc(fmtDate(r.dt))}</span>${s[8] ? '<span>autostradale</span>' : ''}</div>
       ${spark(r.h, r.days)}
-      <div class="acts"><button class="onmap" data-id="${esc(s[0])}">Mappa</button><a href="${navWith(s, RT.route.fromIsMe ? null : RT.route.from, RT.route.to)}" target="_blank" rel="noopener">Naviga con sosta</a></div>
+      <div class="acts"><button class="onmap" data-id="${esc(s[0])}">Mappa</button><a href="${navWith(r)}" target="_blank" rel="noopener">Naviga con sosta</a></div>
     </li>`;
   }).join('');
   $('list').hidden = false;
@@ -685,7 +693,7 @@ function drawRoute(rows, best) {
     const m = L.marker([s[6], s[7]], {
       icon: L.divIcon({ className: '', html: `<div class="pin ${cls}">${eur(r.p)}</div>`, iconSize: [0, 0], iconAnchor: [0, 0] }),
       zIndexOffset: r === best ? 1000 : cls === 'lo' ? 500 : 0, title: (s[2] || '') + ' ' + eur(r.p),
-    }).bindPopup(`<b>${esc(s[2] || 'Distributore')}</b> · ${esc(s[1])}<br>${eur(r.p)} €/l ${r.self ? 'self' : 'servito'} · km ${Math.round(r.along)}<br>deviazione ${r.dev.km < 0.3 ? 'nessuna' : '+' + esc(km(r.dev.km)) + (r.exact ? '' : ' (stima)')} · sosta ${r.cost.toFixed(2).replace('.', ',')} €<br><small>prezzo del ${esc(fmtDate(r.dt))}</small><br><a href="${navWith(s, RT.route.fromIsMe ? null : RT.route.from, RT.route.to)}" target="_blank" rel="noopener">Naviga con questa sosta</a>`);
+    }).bindPopup(`<b>${esc(s[2] || 'Distributore')}</b> · ${esc(s[1])}<br>${eur(r.p)} €/l ${r.self ? 'self' : 'servito'} · km ${Math.round(r.along)}<br>deviazione ${r.dev.km < 0.3 ? 'nessuna' : '+' + esc(km(r.dev.km)) + (r.exact ? '' : ' (stima)')} · sosta ${r.cost.toFixed(2).replace('.', ',')} €<br><small>prezzo del ${esc(fmtDate(r.dt))}</small><br><a href="${navWith(r)}" target="_blank" rel="noopener">Naviga con questa sosta</a>`);
     m.addTo(layer); markers.set(String(s[0]), m);
   }
   map.invalidateSize();
