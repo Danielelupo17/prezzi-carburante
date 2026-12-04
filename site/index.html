@@ -203,7 +203,7 @@ footer p{margin:0 0 6px;max-width:75ch}
 <footer class="wrap">
   <p>Fonte: <a href="https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti">MIMIT, open data carburanti</a> (licenza IODL 2.0). I prezzi vengono letti ogni 30 minuti dal servizio in tempo reale del Ministero; se non risponde, si usa il file giornaliero con i prezzi delle 8:00.</p>
   <p>Per ogni distributore c'è la data in cui il gestore ha comunicato il prezzo (in arancione se ha più di 7 giorni) e l'andamento degli ultimi 15 giorni, col prezzo self più basso di ogni giorno. "Premium" aggiunge Blue Diesel, HVO, V-Power e simili.</p>
-  <p>Sul percorso: il costo del pieno somma il prezzo per i litri da fare e il carburante consumato per la deviazione. La deviazione è calcolata sul percorso stradale vero per i distributori più convenienti ("stima" per gli altri). Percorsi da <a href="https://project-osrm.org/">OSRM</a>, ricerca indirizzi da <a href="https://photon.komoot.io/">Photon</a>.</p>
+  <p>Sul percorso: il costo del pieno somma il prezzo per i litri da fare e il carburante consumato per la deviazione. La deviazione è calcolata sul percorso stradale vero per i distributori più convenienti ("stima" per gli altri). Percorsi da <a href="https://project-osrm.org/">OSRM</a> e <a href="https://valhalla.github.io/valhalla/">Valhalla</a> (si usa il più veloce dei due), ricerca indirizzi da <a href="https://photon.komoot.io/">Photon</a>.</p>
   <p>Mappa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Sito ufficiale: <a href="https://carburanti.mise.gov.it/">Osservaprezzi carburanti</a>.</p>
 </footer>
 
@@ -537,20 +537,74 @@ function nearestOnRoute(R, lookup, lat, lng) {
   return best;
 }
 
-async function fetchRoute(a, b) {
-  const r = await fetch(`${OSRM}${ll(a)};${ll(b)}?overview=full&geometries=geojson`);
+// Percorso: chiedo a due servizi (OSRM e Valhalla, entrambi su dati OpenStreetMap) e tengo il più veloce.
+const VALHALLA = 'https://valhalla1.openstreetmap.de/route?json=';
+function roadLabel(n) {
+  if (!n) return '';
+  let m = /\b(A ?\d+|SS ?\d+[a-z]*(?: ?racc| ?dir| ?bis)?|SP ?\d+|SR ?\d+|E ?\d+)\b/i.exec(n);
+  if (m) return m[1].replace(/\s+/g, '').toUpperCase().replace('RACC', ' racc').replace('DIR', ' dir').replace('BIS', ' bis');
+  m = /strada (statale|provinciale|regionale) (\d+\w*)/i.exec(n);
+  if (m) return { statale: 'SS', provinciale: 'SP', regionale: 'SR' }[m[1].toLowerCase()] + m[2];
+  if (/tangenziale|autostrada|raccordo/i.test(n)) return n;
+  return '';
+}
+function viaRoads(parts) {          // parts: [[nome, km], ...] nell'ordine del percorso
+  const tot = new Map();
+  for (const [n, k] of parts) { const l = roadLabel(n); if (l) tot.set(l, (tot.get(l) || 0) + k) }
+  const out = [];
+  for (const [n] of parts) { const l = roadLabel(n); if (l && tot.get(l) >= 3 && !out.includes(l)) out.push(l) }
+  return out.slice(0, 6);
+}
+function decodePoly(str, prec = 6) {
+  const f = 10 ** prec, out = []; let i = 0, lat = 0, lng = 0;
+  while (i < str.length) {
+    for (const k of [0, 1]) {
+      let b, sh = 0, r = 0;
+      do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5 } while (b >= 32);
+      const d = r & 1 ? ~(r >> 1) : r >> 1;
+      if (k) lng += d; else lat += d;
+    }
+    out.push([lat / f, lng / f]);
+  }
+  return out;
+}
+const vLoc = p => ({ lat: +p[0].toFixed(6), lon: +p[1].toFixed(6) });
+async function osrmRoute(pts, full) {
+  const r = await fetch(`${OSRM}${pts.map(ll).join(';')}?overview=${full ? 'full&geometries=geojson&steps=true' : 'false'}`);
   const j = await r.json();
-  if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || j.code || 'percorso');
-  const rt = j.routes[0];
-  return { dist: rt.distance / 1000, dur: rt.duration, coords: rt.geometry.coordinates.map(c => [c[1], c[0]]) };
+  if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || j.code || 'osrm');
+  const rt = j.routes[0], o = { engine: 'osrm', dist: rt.distance / 1000, dur: rt.duration };
+  if (full) {
+    o.coords = rt.geometry.coordinates.map(c => [c[1], c[0]]);
+    o.via = viaRoads(rt.legs.flatMap(l => l.steps).map(st => [st.ref || st.name, st.distance / 1000]));
+  }
+  return o;
+}
+async function valhallaRoute(pts, full) {
+  const q = { locations: pts.map(vLoc), costing: 'auto', units: 'kilometers', directions_type: full ? 'maneuvers' : 'none' };
+  const r = await fetch(VALHALLA + encodeURIComponent(JSON.stringify(q)));
+  const j = await r.json();
+  if (!j.trip) throw new Error(j.error || 'valhalla');
+  const t = j.trip, o = { engine: 'valhalla', dist: t.summary.length, dur: t.summary.time };
+  if (full) {
+    o.coords = t.legs.flatMap(l => decodePoly(l.shape));
+    o.via = viaRoads(t.legs.flatMap(l => l.maneuvers || []).map(m => [(m.street_names || [])[0], m.length || 0]));
+  }
+  return o;
+}
+async function fetchRoute(a, b) {
+  const res = await Promise.allSettled([osrmRoute([a, b], true), valhallaRoute([a, b], true)]);
+  const ok = res.filter(x => x.status === 'fulfilled').map(x => x.value);
+  if (!ok.length) throw new Error('percorso');
+  ok.sort((x, y) => x.dur - y.dur);
+  return ok[0];
 }
 async function exactDetour(a, b, s) {
   const k = RT.key + '|' + s[0];
   if (RT.detours.has(k)) return RT.detours.get(k);
-  const r = await fetch(`${OSRM}${ll(a)};${s[7].toFixed(5)},${s[6].toFixed(5)};${ll(b)}?overview=false`);
-  const j = await r.json();
-  if (j.code !== 'Ok') throw new Error(j.code);
-  const v = { km: Math.max(0, j.routes[0].distance / 1000 - RT.route.dist), sec: Math.max(0, j.routes[0].duration - RT.route.dur) };
+  const pts = [a, [s[6], s[7]], b];
+  const j = RT.route.engine === 'valhalla' ? await valhallaRoute(pts, false) : await osrmRoute(pts, false);
+  const v = { km: Math.max(0, j.dist - RT.route.dist), sec: Math.max(0, j.dur - RT.route.dur) };
   RT.detours.set(k, v);
   return v;
 }
@@ -658,7 +712,7 @@ async function renderRoute(seq) {
       <div class="who">${esc(best.s[2] || best.s[1])} <span>· ${esc(best.s[4] || best.s[1])} · al km ${Math.round(best.along)} · ${esc(devTxt(best))}</span></div>
       <a class="btn pri" href="${navWith(best)}" target="_blank" rel="noopener">Naviga con questa sosta</a></div>
     <dl class="stats">
-      <div><dt>Percorso</dt><dd class="num">${esc(tot)}<small>verso ${esc(RT.to.label)}</small></dd></div>
+      <div><dt>Percorso più veloce</dt><dd class="num">${esc(tot)}<small>${RT.route.via?.length ? 'via ' + esc(RT.route.via.join(', ')) + ' · ' : ''}verso ${esc(RT.to.label)}</small></dd></div>
       <div><dt>Costo della sosta</dt><dd class="num">${best.cost.toFixed(2).replace('.', ',')} €<small>${L} l${best.dev.km >= 0.3 ? ' + carburante della deviazione' : ''}</small></dd></div>
       ${saveAvg >= 0.5 ? `<div class="save"><dt>Rispetto alla media sul percorso</dt><dd class="num">−${saveAvg.toFixed(2).replace('.', ',')} €<small>media ${eur(avg)} €/l su ${rows.length} distributori</small></dd></div>` : ''}
       ${firstOn && firstOn !== best ? `<div><dt>Primo sul percorso, senza deviare</dt><dd class="num">${eur(firstOn.p)} €<small>${esc(firstOn.s[2] || firstOn.s[1])} · km ${Math.round(firstOn.along)}</small></dd></div>` : ''}
