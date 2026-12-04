@@ -190,7 +190,7 @@ footer p{margin:0 0 6px;max-width:75ch}
       <button data-v="self">Self</button><button data-v="serv">Servito</button><button data-v="any">Entrambi</button>
     </div>
     <select id="radius" aria-label="Raggio"><option value="3">Entro 3 km</option><option value="5">Entro 5 km</option><option value="10">Entro 10 km</option><option value="20">Entro 20 km</option></select>
-    <select id="sort" aria-label="Ordina"><option value="price">Per prezzo, poi data</option><option value="date">Per data, poi prezzo</option><option value="dist">Per distanza</option><option value="cost" hidden>Per costo del pieno</option><option value="along" hidden>Per ordine sul percorso</option></select>
+    <select id="sort" aria-label="Ordina"><option value="price">Per prezzo, poi data</option><option value="date">Per data, poi prezzo</option><option value="dist">Per distanza</option><option value="cost" hidden>Per costo del pieno</option><option value="time" hidden>Per durata del viaggio</option><option value="along" hidden>Per ordine sul percorso</option></select>
     <label class="chk"><input type="checkbox" id="prem"> Includi premium</label>
   </div>
   <p class="status" id="status" aria-live="polite"></p>
@@ -334,9 +334,9 @@ function render() {
   const R = S.view === 'route';
   document.body.classList.toggle('view-route', R);
   $('route').hidden = !R; $('find').hidden = R;
-  for (const o of $('sort').options) o.hidden = R ? o.value === 'dist' : (o.value === 'cost' || o.value === 'along');
+  for (const o of $('sort').options) o.hidden = R ? o.value === 'dist' : (o.value === 'cost' || o.value === 'along' || o.value === 'time');
   if (R && S.sort === 'dist') S.sort = 'cost';
-  if (!R && (S.sort === 'cost' || S.sort === 'along')) S.sort = 'price';
+  if (!R && (S.sort === 'cost' || S.sort === 'along' || S.sort === 'time')) S.sort = 'price';
   $('radius').value = S.radius; $('sort').value = S.sort; $('prem').checked = S.prem;
   $('maxdev').value = S.maxdev; $('liters').value = S.liters; $('cons').value = S.cons;
   if (!meta) return;
@@ -692,7 +692,7 @@ async function renderRoute(seq) {
   if (seq !== renderSeq) return;
   rows = rows.filter(r => !r.exact || r.dev.km <= maxDev + 0.3);
   const newer = (a, b) => (b.dt || '').localeCompare(a.dt || '');
-  const cmp = { cost: (a, b) => a.cost - b.cost || newer(a, b), price: (a, b) => a.p - b.p || newer(a, b) || a.cost - b.cost, date: (a, b) => newer(a, b) || a.cost - b.cost, along: (a, b) => a.along - b.along };
+  const cmp = { cost: (a, b) => a.cost - b.cost || newer(a, b), price: (a, b) => a.p - b.p || newer(a, b) || a.cost - b.cost, date: (a, b) => newer(a, b) || a.cost - b.cost, along: (a, b) => a.along - b.along, time: (a, b) => a.dev.sec - b.dev.sec || a.cost - b.cost };
   rows.sort(cmp.cost);
   const tot = `${km(RT.route.dist)}, ${mins(RT.route.dur)}`;
   if (!rows.length) {
@@ -705,6 +705,7 @@ async function renderRoute(seq) {
   const avg = rows.reduce((t, r) => t + r.p, 0) / rows.length;
   const firstOn = onRoute.length ? onRoute.reduce((m, r) => r.along < m.along ? r : m) : null;
   const saveAvg = avg * L - best.cost;
+  const trip = r => `${mins(RT.route.dur + r.dev.sec)} · ${km(RT.route.dist + r.dev.km)}${r.exact || r.dev.km < 0.3 ? '' : ' (stima)'}`;
   const devTxt = r => r.dev.km < 0.3 ? 'sul percorso' : `+${km(r.dev.km)} · +${mins(r.dev.sec)}${r.exact ? '' : ' (stima)'}`;
   $('board').innerHTML = `<section class="box board">
     <div class="best-p"><div class="lbl">Dove conviene fermarsi · ${esc(F.label)}, ${L} litri</div>
@@ -713,6 +714,7 @@ async function renderRoute(seq) {
       <a class="btn pri" href="${navWith(best)}" target="_blank" rel="noopener">Naviga con questa sosta</a></div>
     <dl class="stats">
       <div><dt>Percorso più veloce</dt><dd class="num">${esc(tot)}<small>${RT.route.via?.length ? 'via ' + esc(RT.route.via.join(', ')) + ' · ' : ''}verso ${esc(RT.to.label)}</small></dd></div>
+      <div><dt>Viaggio con questa sosta</dt><dd class="num">${esc(trip(best))}<small>${best.dev.sec >= 30 ? '+' + esc(mins(best.dev.sec)) + ' rispetto al percorso senza soste' : 'nessun allungamento'} · tempo di guida, rifornimento escluso</small></dd></div>
       <div><dt>Costo della sosta</dt><dd class="num">${best.cost.toFixed(2).replace('.', ',')} €<small>${L} l${best.dev.km >= 0.3 ? ' + carburante della deviazione' : ''}</small></dd></div>
       ${saveAvg >= 0.5 ? `<div class="save"><dt>Rispetto alla media sul percorso</dt><dd class="num">−${saveAvg.toFixed(2).replace('.', ',')} €<small>media ${eur(avg)} €/l su ${rows.length} distributori</small></dd></div>` : ''}
       ${firstOn && firstOn !== best ? `<div><dt>Primo sul percorso, senza deviare</dt><dd class="num">${eur(firstOn.p)} €<small>${esc(firstOn.s[2] || firstOn.s[1])} · km ${Math.round(firstOn.along)}</small></dd></div>` : ''}
@@ -725,8 +727,8 @@ async function renderRoute(seq) {
       <h3>${esc(s[2] || 'Distributore')} <span>· ${esc(s[1])}</span></h3>
       <div class="price num">${eur(r.p)}<small>€</small><span>${r.self ? 'self' : 'servito'}${!FUEL[S.fuel].base(r.name.toLowerCase()) ? ' · ' + esc(r.name) : ''}</span></div>
       <div class="addr">${s[3] ? esc(s[3]) + ', ' + esc(s[4]) + ' (' + esc(s[5]) + ')' : 'Indirizzo non disponibile'}</div>
-      <div class="cost">sosta <b class="num">${r.cost.toFixed(2).replace('.', ',')} €</b></div>
-      <div class="meta"><span class="num">km ${Math.round(r.along)}</span><span class="dev${r.exact ? '' : ' est'}">${esc(devTxt(r))}</span><span>prezzo del ${esc(fmtDate(r.dt))}</span>${s[8] ? '<span>autostradale</span>' : ''}</div>
+      <div class="cost">sosta <b class="num">${r.cost.toFixed(2).replace('.', ',')} €</b><br>viaggio <b class="num">${esc(mins(RT.route.dur + r.dev.sec))}</b></div>
+      <div class="meta"><span class="num">km ${Math.round(r.along)}</span><span class="dev${r.exact ? '' : ' est'}">${esc(devTxt(r))}</span><span class="num">totale ${esc(trip(r))}</span><span>prezzo del ${esc(fmtDate(r.dt))}</span>${s[8] ? '<span>autostradale</span>' : ''}</div>
       ${spark(r.h, r.days)}
       <div class="acts"><button class="onmap" data-id="${esc(s[0])}">Mappa</button><a href="${navWith(r)}" target="_blank" rel="noopener">Naviga con sosta</a></div>
     </li>`;
@@ -747,7 +749,7 @@ function drawRoute(rows, best) {
     const m = L.marker([s[6], s[7]], {
       icon: L.divIcon({ className: '', html: `<div class="pin ${cls}">${eur(r.p)}</div>`, iconSize: [0, 0], iconAnchor: [0, 0] }),
       zIndexOffset: r === best ? 1000 : cls === 'lo' ? 500 : 0, title: (s[2] || '') + ' ' + eur(r.p),
-    }).bindPopup(`<b>${esc(s[2] || 'Distributore')}</b> · ${esc(s[1])}<br>${eur(r.p)} €/l ${r.self ? 'self' : 'servito'} · km ${Math.round(r.along)}<br>deviazione ${r.dev.km < 0.3 ? 'nessuna' : '+' + esc(km(r.dev.km)) + (r.exact ? '' : ' (stima)')} · sosta ${r.cost.toFixed(2).replace('.', ',')} €<br><small>prezzo del ${esc(fmtDate(r.dt))}</small><br><a href="${navWith(r)}" target="_blank" rel="noopener">Naviga con questa sosta</a>`);
+    }).bindPopup(`<b>${esc(s[2] || 'Distributore')}</b> · ${esc(s[1])}<br>${eur(r.p)} €/l ${r.self ? 'self' : 'servito'} · km ${Math.round(r.along)}<br>deviazione ${r.dev.km < 0.3 ? 'nessuna' : '+' + esc(km(r.dev.km)) + (r.exact ? '' : ' (stima)')} · sosta ${r.cost.toFixed(2).replace('.', ',')} €<br>viaggio totale ${esc(mins(RT.route.dur + r.dev.sec))} · ${esc(km(RT.route.dist + r.dev.km))}<br><small>prezzo del ${esc(fmtDate(r.dt))}</small><br><a href="${navWith(r)}" target="_blank" rel="noopener">Naviga con questa sosta</a>`);
     m.addTo(layer); markers.set(String(s[0]), m);
   }
   map.invalidateSize();
