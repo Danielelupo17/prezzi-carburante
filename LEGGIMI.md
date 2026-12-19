@@ -50,6 +50,10 @@ Sul telefono, dal browser: "Aggiungi a schermata Home" per averla come un'app.
 ## Note
 
 - Se neghi il permesso di posizione puoi cercare un comune.
+- "Marchio" filtra per bandiera del distributore (Q8, IP, Eni, Pompe bianche, ecc.): l'elenco mostra
+  solo i marchi presenti nella zona o sul percorso, con quanti distributori ha ciascuno. I nomi dello
+  stesso marchio vengono riuniti (es. "Agip Eni" ed "Eni", "Api-Ip" e "IP"); gli impianti senza
+  bandiera contano come pompe bianche. La scelta resta salvata sul telefono.
 - "Includi premium" aggiunge gasolio/benzina speciali (Blue Diesel, HVO, ecc.).
 - Licenza dei dati: IODL 2.0.
 
