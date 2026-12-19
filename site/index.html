@@ -108,6 +108,21 @@ svg.i{width:24px;height:24px;fill:currentColor;flex:none}
 .chip.sel svg.i{color:var(--mute)}
 .chips .sep{flex:none;width:1px;background:var(--line);margin:4px 2px}
 
+/* filtro per marchio: elenco a comparsa sotto il chip */
+.chip .lbl-b{max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.chip .dn{width:18px;height:18px;color:var(--mute);margin-right:-4px}
+.chip[aria-pressed=true] .dn{color:inherit}
+.bpop{position:fixed;z-index:60;width:min(300px,calc(100vw - 24px));max-height:min(60vh,440px);display:flex;flex-direction:column;background:var(--raise);color:var(--ink);border-radius:12px;box-shadow:var(--sh2);overflow:hidden}
+.bpop .bh{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 8px 8px 16px;border-bottom:1px solid var(--line);font-weight:500}
+.bpop .bh .btn{height:32px;padding:0 12px}
+.bpop .bl{overflow-y:auto;overscroll-behavior:contain;padding:4px 0}
+.bpop label{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 16px;cursor:pointer}
+.bpop label:hover{background:var(--soft)}
+.bpop input{width:18px;height:18px;margin:0;accent-color:var(--pri);flex:none}
+.bpop .n{margin-left:auto;color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+.bpop .none{padding:12px 16px;margin:0;color:var(--mute);font-size:14px}
+.bpop .zero{color:var(--mute)}
+
 .fab{position:fixed;right:16px;bottom:calc(var(--mapb) + 16px);z-index:10;width:48px;height:48px;border-radius:50%;border:0;background:var(--raise);color:var(--pri);box-shadow:var(--sh2);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:bottom .25s,opacity .2s}
 body.sheet-full .fab{opacity:0;pointer-events:none}
 
@@ -262,8 +277,14 @@ footer p{margin:0 0 8px}
     <label class="chip sel" id="radius-c"><select id="radius" aria-label="Raggio"><option value="3">Entro 3 km</option><option value="5">Entro 5 km</option><option value="10">Entro 10 km</option><option value="20">Entro 20 km</option></select><svg class="i"><use href="#i-down"/></svg></label>
     <label class="chip sel" id="maxdev-c"><select id="maxdev" aria-label="Deviazione massima"><option value="2">Deviazione +2 km</option><option value="5">Deviazione +5 km</option><option value="10">Deviazione +10 km</option><option value="20">Deviazione +20 km</option></select><svg class="i"><use href="#i-down"/></svg></label>
     <label class="chip sel"><select id="sort" aria-label="Ordina"><option value="price">Prezzo, poi data</option><option value="date">Data, poi prezzo</option><option value="dist">Distanza</option><option value="cost" hidden>Costo del pieno</option><option value="time" hidden>Durata del viaggio</option><option value="along" hidden>Ordine sul percorso</option></select><svg class="i"><use href="#i-down"/></svg></label>
+    <button type="button" class="chip" id="brand" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false" aria-controls="bpop" title="Filtra per marchio"><svg class="i ck"><use href="#i-check"/></svg><span class="lbl-b" id="brand-l">Tutti i marchi</span><svg class="i dn"><use href="#i-down"/></svg></button>
     <button type="button" class="chip" id="prem" aria-pressed="false"><svg class="i ck"><use href="#i-check"/></svg>Premium</button>
   </div>
+</div>
+
+<div class="bpop" id="bpop" role="dialog" aria-label="Marchio" hidden>
+  <div class="bh"><span>Marchio</span><button type="button" class="btn" id="ball">Tutti i marchi</button></div>
+  <div class="bl" id="blist"></div>
 </div>
 
 <button class="fab" id="me" title="La mia posizione" aria-label="Centra sulla mia posizione"><svg class="i"><use href="#i-loc"/></svg></button>
@@ -296,7 +317,7 @@ const km = d => d < 1 ? Math.round(d * 1000) + ' m' : d.toFixed(1).replace('.', 
 const ic = (id, cls = 'i') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('pc_' + k)) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem('pc_' + k, JSON.stringify(v)) } catch {} } };
 
-const S = { view: store.get('view', 'near'), maxdev: store.get('maxdev', '5'), liters: store.get('liters', 40), cons: store.get('cons', 6), fuel: store.get('fuel', 'diesel'), mode: store.get('mode', 'self'), radius: store.get('radius', '5'), sort: store.get('sort', 'price'), prem: store.get('prem', false), pos: null, place: '' };
+const S = { view: store.get('view', 'near'), maxdev: store.get('maxdev', '5'), liters: store.get('liters', 40), cons: store.get('cons', 6), fuel: store.get('fuel', 'diesel'), mode: store.get('mode', 'self'), radius: store.get('radius', '5'), sort: store.get('sort', 'price'), prem: store.get('prem', false), brands: store.get('brands', []), pos: null, place: '' };
 let meta = null, comuni = null;
 const tileCache = new Map();
 
@@ -307,6 +328,35 @@ const FUEL = {
   gpl:     { base: n => n === 'gpl', prem: n => n.includes('gpl'), label: 'GPL' },
   metano:  { base: n => n === 'metano', prem: n => /metano|l-gnc|gnc/.test(n), label: 'Metano' },
 };
+
+// Marchio: il campo "bandiera" del MIMIT, con i nomi dello stesso marchio riuniti
+// (es. "Agip Eni" ed "Eni", "Api-Ip" e "IP"); vuoto o "Pompe Bianche" = indipendenti
+const BRAND_ALIAS = { agip: 'Eni', agipeni: 'Eni', eni: 'Eni', enilive: 'Eni', enistation: 'Eni', enilivestation: 'Eni',
+  api: 'IP', apiip: 'IP', ip: 'IP', ipmatic: 'IP', q8: 'Q8', q8easy: 'Q8', kuwait: 'Q8', kuwaitpetroleum: 'Q8',
+  pompebianche: 'Pompe bianche', pompabianca: 'Pompe bianche', nologo: 'Pompe bianche', totalerg: 'TotalErg', total: 'TotalErg', erg: 'TotalErg' };
+const brandMemo = new Map();
+function brandOf(s) {
+  const raw = String(s[2] || '').trim();
+  let b = brandMemo.get(raw);
+  if (b) return b;
+  const k = raw.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  if (!k) b = 'Pompe bianche';
+  else if (BRAND_ALIAS[k]) b = BRAND_ALIAS[k];
+  else if (raw === raw.toUpperCase() || raw === raw.toLowerCase())
+    // "DILLA'S" -> "Dilla's", "GATTI" -> "Gatti"; sigle corte (es. "SP") restano maiuscole
+    b = raw.toLowerCase().replace(/(^|[\s\-\/.])([a-zà-ü0-9]+)/g, (m, sep, w) => sep + (w.length <= 2 && raw === raw.toUpperCase() ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)));
+  else b = raw;
+  brandMemo.set(raw, b);
+  return b;
+}
+let brandCounts = new Map();   // marchi presenti nella zona (o sul percorso) col carburante scelto
+// conta il marchio e dice se il distributore passa il filtro
+function brandOk(s) {
+  const b = brandOf(s);
+  brandCounts.set(b, (brandCounts.get(b) || 0) + 1);
+  return !S.brands.length || S.brands.includes(b);
+}
+const brandTxt = () => S.brands.length ? ' · ' + S.brands.join(', ') : '';
 
 // Storico: chiave del carburante nei file data/storico e mini grafico degli ultimi 15 giorni
 const HKEY = { diesel: 'd', benzina: 'b', gpl: 'g', metano: 'm' };
@@ -490,7 +540,7 @@ function ensureMap() {
 const meIcon = () => L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
 function pinIcon(cls, p) { return L.divIcon({ className: '', html: `<div class="pin ${cls}">${cls === 'best' ? ic('pump', '') : ''}${eur(p)}</div>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }
 function addPin(r, cls, popup) {
-  const s = r.s, m = L.marker([s[6], s[7]], { icon: pinIcon(cls, r.p), zIndexOffset: cls === 'best' ? 1000 : cls === 'lo' ? 500 : 0, title: (s[2] || '') + ' ' + eur(r.p), riseOnHover: true })
+  const s = r.s, m = L.marker([s[6], s[7]], { icon: pinIcon(cls, r.p), zIndexOffset: cls === 'best' ? 1000 : cls === 'lo' ? 500 : 0, title: brandOf(s) + ' ' + eur(r.p), riseOnHover: true })
     .bindPopup(popup, popOpts());
   m.on('click', () => { if (!desk.matches && sState !== 'peek') setSheet('peek'); markCard(s[0]) });
   m.addTo(layer); markers.set(String(s[0]), m);
@@ -510,7 +560,7 @@ function drawMap(rows, cheap, lat, lng, R) {
   const lo = ps[Math.floor(ps.length / 3)], hi = ps[Math.floor(ps.length * 2 / 3)];
   for (const r of rows.slice(0, 150)) {
     const s = r.s, cls = r === cheap ? 'best' : r.p <= lo ? 'lo' : r.p >= hi ? 'hi' : '';
-    addPin(r, cls, `<b>${esc(s[2] || 'Distributore')}</b><br><span class="pp num">${eur(r.p)} €</span> ${r.self ? 'self' : 'servito'} · ${esc(km(r.d))}<br><small>prezzo del ${esc(fmtDate(r.dt))}</small><br><a class="btn pri" href="${navUrl(s)}" target="_blank" rel="noopener">${ic('nav')}Portami qui</a>`);
+    addPin(r, cls, `<b>${esc(brandOf(s))}</b><br><span class="pp num">${eur(r.p)} €</span> ${r.self ? 'self' : 'servito'} · ${esc(km(r.d))}<br><small>prezzo del ${esc(fmtDate(r.dt))}</small><br><a class="btn pri" href="${navUrl(s)}" target="_blank" rel="noopener">${ic('nav')}Portami qui</a>`);
   }
   map.invalidateSize();
   map.fitBounds(L.latLng(lat, lng).toBounds(R * 2000), fitPad());
@@ -518,7 +568,7 @@ function drawMap(rows, cheap, lat, lng, R) {
 
 let renderSeq = 0;
 function render() {
-  for (const k of ['view', 'fuel', 'mode', 'radius', 'sort', 'prem', 'maxdev', 'liters', 'cons']) store.set(k, S[k]);
+  for (const k of ['view', 'fuel', 'mode', 'radius', 'sort', 'prem', 'brands', 'maxdev', 'liters', 'cons']) store.set(k, S[k]);
   setSeg('fuel', S.fuel);
   document.documentElement.dataset.fuel = S.fuel;
   const R = S.view === 'route';
@@ -529,6 +579,7 @@ function render() {
   if (R && S.sort === 'dist') S.sort = 'cost';
   if (!R && (S.sort === 'cost' || S.sort === 'along' || S.sort === 'time')) S.sort = 'price';
   $('mode').value = S.mode; $('radius').value = S.radius; $('sort').value = S.sort; $('prem').setAttribute('aria-pressed', !!S.prem);
+  brandUI();
   $('maxdev').value = S.maxdev; $('liters').value = S.liters; $('cons').value = S.cons;
   layout();
   if (!meta) return;
@@ -552,7 +603,7 @@ function bestFuel(t, names, s, F) {
 function card(r, best, mid, extra, acts) {
   const s = r.s;
   return `<li class="st${r === best ? ' best' : ''}" data-id="${esc(s[0])}">
-      <h3>${esc(s[2] || 'Distributore')} <span>· ${esc(s[1])}</span>${r === best ? `<span class="badge">${S.view === 'route' ? 'conviene' : 'più basso'}</span>` : ''}</h3>
+      <h3>${esc(brandOf(s))} <span>· ${esc(s[1])}</span>${r === best ? `<span class="badge">${S.view === 'route' ? 'conviene' : 'più basso'}</span>` : ''}</h3>
       <div class="price num">${eur(r.p)}<small>€</small><span>${r.self ? 'self' : 'servito'}${!FUEL[S.fuel].base(r.name.toLowerCase()) ? ' · ' + esc(r.name) : ''}</span></div>
       <div class="addr">${s[3] ? esc(s[3]) + ', ' + esc(s[4]) + ' (' + esc(s[5]) + ')' : 'Indirizzo non disponibile'}</div>
       ${extra}
@@ -574,12 +625,13 @@ async function renderNear(seq) {
   const tiles = await tilesFor(lat, lng, R);
   if (seq !== renderSeq) return;
   const rows = [];
+  brandCounts = new Map();
   for (const t of tiles) {
     const names = t.f.map(n => n.toLowerCase().trim());
     for (const s of t.s) {
       const d = dist(lat, lng, s[6], s[7]); if (d > R) continue;
       const best = bestFuel(t, names, s, F);
-      if (best) rows.push({ s, d, ...best, h: t.h && t.h.s[s[0]] && t.h.s[s[0]][HKEY[S.fuel]], days: t.h && t.h.giorni });
+      if (best && brandOk(s)) rows.push({ s, d, ...best, h: t.h && t.h.s[s[0]] && t.h.s[s[0]][HKEY[S.fuel]], days: t.h && t.h.giorni });
     }
   }
   // a parità di prezzo vince il prezzo comunicato più di recente (dt è "AAAA-MM-GG HH:MM")
@@ -587,11 +639,12 @@ async function renderNear(seq) {
   const cmp = { dist: (a, b) => a.d - b.d, price: (a, b) => a.p - b.p || newer(a, b) || a.d - b.d, date: (a, b) => newer(a, b) || a.p - b.p || a.d - b.d };
   if (!cmp[S.sort]) S.sort = 'price';
   rows.sort(cmp[S.sort]);
+  brandUI();
   const where = S.place ? ` da ${S.place}` : '';
   if (!rows.length) {
     $('list').innerHTML = ''; $('list').hidden = true;
     status('Nessun distributore');
-    emptyBoard('', `Nessun distributore con ${esc(F.label)} ${S.mode === 'self' ? 'self ' : S.mode === 'serv' ? 'servito ' : ''}entro ${R} km${esc(where)}. Prova ad allargare il raggio.`);
+    emptyBoard('', `Nessun distributore con ${esc(F.label)} ${S.mode === 'self' ? 'self ' : S.mode === 'serv' ? 'servito ' : ''}entro ${R} km${esc(where)}${S.brands.length ? ' tra i marchi scelti (' + esc(S.brands.join(', ')) + ')' : ''}. Prova ad allargare il raggio${S.brands.length ? ' o a scegliere altri marchi' : ''}.`);
     if (ensureMap()) { L.marker([lat, lng], { icon: meIcon(), interactive: false }).addTo(layer); map.setView([lat, lng], 12) }
     return;
   }
@@ -600,13 +653,13 @@ async function renderNear(seq) {
   const avg = rows.reduce((t, r) => t + r.p, 0) / rows.length;
   const save = (avg - cheap.p) * 50;
   $('board').innerHTML = `<section class="hero">
-    <div class="hp"><div class="lbl">Più economico · ${esc(F.label)} ${S.mode === 'serv' ? 'servito' : S.mode === 'self' ? 'self' : ''} entro ${R} km</div>
+    <div class="hp"><div class="lbl">Più economico · ${esc(F.label)} ${S.mode === 'serv' ? 'servito' : S.mode === 'self' ? 'self' : ''} entro ${R} km${esc(brandTxt())}</div>
       <div class="big num">${eur(cheap.p)}<small>€/l</small></div>
-      <div class="who">${esc(cheap.s[2] || cheap.s[1])}<span>${esc(cheap.s[3] ? cheap.s[3] + ', ' : '')}${esc(cheap.s[4] || cheap.s[1])} · ${esc(km(cheap.d))}</span></div>
+      <div class="who">${esc(brandOf(cheap.s))}<span>${esc(cheap.s[3] ? cheap.s[3] + ', ' : '')}${esc(cheap.s[4] || cheap.s[1])} · ${esc(km(cheap.d))}</span></div>
       <div class="acts"><a class="btn pri" href="${navUrl(cheap.s)}" target="_blank" rel="noopener">${ic('nav')}Indicazioni</a><button type="button" class="btn onmap" data-id="${esc(cheap.s[0])}">${ic('pin')}Sulla mappa</button></div></div>
     <dl class="stats">
       <div><dt>Media di ${rows.length} distributori</dt><dd class="num">${eur(avg)} €</dd></div>
-      <div><dt>Il più vicino</dt><dd class="num">${eur(near.p)} €<small>${esc(near.s[2] || near.s[1])} · ${esc(km(near.d))}</small></dd></div>
+      <div><dt>Il più vicino</dt><dd class="num">${eur(near.p)} €<small>${esc(brandOf(near.s))} · ${esc(km(near.d))}</small></dd></div>
       ${save >= 0.5 ? `<div class="save"><dt>Pieno da 50 l al più economico</dt><dd class="num">−${save.toFixed(2).replace('.', ',')} €<small>rispetto alla media</small></dd></div>` : ''}
     </dl></section>`;
   drawMap(rows, cheap, lat, lng, R);
@@ -855,12 +908,13 @@ async function renderRoute(seq) {
   if (seq !== renderSeq) return;
   const lookup = segIndex(R, corridor);
   let rows = [];
+  brandCounts = new Map();
   for (const t of tiles) {
     const names = t.f.map(n => n.toLowerCase().trim());
     for (const s of t.s) {
       const nr = nearestOnRoute(R, lookup, s[6], s[7]);
       if (!nr || nr.d > corridor) continue;
-      const best = bestFuel(t, names, s, F); if (!best) continue;
+      const best = bestFuel(t, names, s, F); if (!best || !brandOk(s)) continue;
       // sul lato sinistro (carreggiata opposta o svolta a sinistra): serve un'inversione, la stimo in ~3 km
       const opp = nr.left && nr.d > 0.008;
       const estKm = (nr.d < 0.15 && !opp) ? 0 : Math.max(nr.d * 2.4, opp ? 3 : 0);
@@ -868,6 +922,7 @@ async function renderRoute(seq) {
         h: t.h && t.h.s[s[0]] && t.h.s[s[0]][HKEY[S.fuel]], days: t.h && t.h.giorni });
     }
   }
+  brandUI();
   const costOf = r => r.p * L + r.dev.km * cons / 100 * r.p;
   for (const r of rows) r.cost = costOf(r);
   rows.sort((a, b) => a.cost - b.cost);
@@ -891,7 +946,7 @@ async function renderRoute(seq) {
   if (!rows.length) {
     $('list').innerHTML = ''; $('list').hidden = true;
     status('Nessun distributore sul percorso');
-    emptyBoard('', `Nessun distributore con ${esc(F.label)} entro una deviazione di ${maxDev} km sul percorso (${esc(tot)}). Prova ad aumentare la deviazione.`);
+    emptyBoard('', `Nessun distributore con ${esc(F.label)} entro una deviazione di ${maxDev} km sul percorso (${esc(tot)})${S.brands.length ? ' tra i marchi scelti (' + esc(S.brands.join(', ')) + ')' : ''}. Prova ad aumentare la deviazione${S.brands.length ? ' o a scegliere altri marchi' : ''}.`);
     drawRoute([], null); return;
   }
   const best = rows[0];
@@ -902,16 +957,16 @@ async function renderRoute(seq) {
   const trip = r => `${mins(RT.route.dur + r.dev.sec)} · ${km(RT.route.dist + r.dev.km)}${r.exact || r.dev.km < 0.3 ? '' : ' (stima)'}`;
   const devTxt = r => r.dev.km < 0.3 ? 'sul percorso, nel tuo senso di marcia' : `+${km(r.dev.km)} · +${mins(r.dev.sec)}${r.exact ? '' : r.left ? ' (stima: lato opposto)' : ' (stima)'}`;
   $('board').innerHTML = `<section class="hero">
-    <div class="hp"><div class="lbl">Dove conviene fermarsi · ${esc(F.label)}, ${L} litri</div>
+    <div class="hp"><div class="lbl">Dove conviene fermarsi · ${esc(F.label)}, ${L} litri${esc(brandTxt())}</div>
       <div class="big num">${eur(best.p)}<small>€/l</small></div>
-      <div class="who">${esc(best.s[2] || best.s[1])}<span>${esc(best.s[4] || best.s[1])} · al km ${Math.round(best.along)} · ${esc(devTxt(best))}</span></div>
+      <div class="who">${esc(brandOf(best.s))}<span>${esc(best.s[4] || best.s[1])} · al km ${Math.round(best.along)} · ${esc(devTxt(best))}</span></div>
       <div class="acts"><a class="btn pri" href="${navWith(best)}" target="_blank" rel="noopener">${ic('nav')}Naviga con questa sosta</a><button type="button" class="btn onmap" data-id="${esc(best.s[0])}">${ic('pin')}Sulla mappa</button></div></div>
     <dl class="stats">
       <div><dt>Percorso più veloce</dt><dd class="num">${esc(tot)}<small>${RT.route.via?.length ? 'via ' + esc(RT.route.via.join(', ')) + ' · ' : ''}verso ${esc(RT.to.label)}</small></dd></div>
       <div><dt>Viaggio con questa sosta</dt><dd class="num">${esc(trip(best))}<small>${best.dev.sec >= 30 ? '+' + esc(mins(best.dev.sec)) + ' rispetto al percorso senza soste' : 'nessun allungamento'} · rifornimento escluso</small></dd></div>
       <div><dt>Costo della sosta</dt><dd class="num">${best.cost.toFixed(2).replace('.', ',')} €<small>${L} l${best.dev.km >= 0.3 ? ' + carburante della deviazione' : ''}</small></dd></div>
       ${saveAvg >= 0.5 ? `<div class="save"><dt>Rispetto alla media sul percorso</dt><dd class="num">−${saveAvg.toFixed(2).replace('.', ',')} €<small>media ${eur(avg)} €/l su ${rows.length} distributori</small></dd></div>` : ''}
-      ${firstOn && firstOn !== best ? `<div><dt>Primo sul percorso, senza deviare</dt><dd class="num">${eur(firstOn.p)} €<small>${esc(firstOn.s[2] || firstOn.s[1])} · km ${Math.round(firstOn.along)}</small></dd></div>` : ''}
+      ${firstOn && firstOn !== best ? `<div><dt>Primo sul percorso, senza deviare</dt><dd class="num">${eur(firstOn.p)} €<small>${esc(brandOf(firstOn.s))} · km ${Math.round(firstOn.along)}</small></dd></div>` : ''}
     </dl></section>`;
   rows.sort(cmp[S.sort] || cmp.cost);
   drawRoute(rows, best);
@@ -934,7 +989,7 @@ function drawRoute(rows, best) {
   const lo = cs[Math.floor(cs.length / 3)], hi = cs[Math.floor(cs.length * 2 / 3)];
   for (const r of rows.slice(0, 150)) {
     const s = r.s, cls = r === best ? 'best' : r.cost <= lo ? 'lo' : r.cost >= hi ? 'hi' : '';
-    addPin(r, cls, `<b>${esc(s[2] || 'Distributore')}</b> · ${esc(s[1])}<br><span class="pp num">${eur(r.p)} €</span> ${r.self ? 'self' : 'servito'} · km ${Math.round(r.along)}<br>deviazione ${r.dev.km < 0.3 ? 'nessuna' : '+' + esc(km(r.dev.km)) + (r.exact ? '' : ' (stima)')} · sosta ${r.cost.toFixed(2).replace('.', ',')} €<br>viaggio totale ${esc(mins(RT.route.dur + r.dev.sec))} · ${esc(km(RT.route.dist + r.dev.km))}<br><small>prezzo del ${esc(fmtDate(r.dt))}</small><br><a class="btn pri" href="${navWith(r)}" target="_blank" rel="noopener">${ic('nav')}Naviga con questa sosta</a>`);
+    addPin(r, cls, `<b>${esc(brandOf(s))}</b> · ${esc(s[1])}<br><span class="pp num">${eur(r.p)} €</span> ${r.self ? 'self' : 'servito'} · km ${Math.round(r.along)}<br>deviazione ${r.dev.km < 0.3 ? 'nessuna' : '+' + esc(km(r.dev.km)) + (r.exact ? '' : ' (stima)')} · sosta ${r.cost.toFixed(2).replace('.', ',')} €<br>viaggio totale ${esc(mins(RT.route.dur + r.dev.sec))} · ${esc(km(RT.route.dist + r.dev.km))}<br><small>prezzo del ${esc(fmtDate(r.dt))}</small><br><a class="btn pri" href="${navWith(r)}" target="_blank" rel="noopener">${ic('nav')}Naviga con questa sosta</a>`);
   }
   map.invalidateSize();
   map.fitBounds(line.getBounds(), fitPad(24));
@@ -1001,6 +1056,45 @@ $('mode').addEventListener('change', e => { S.mode = e.target.value; render() })
 $('radius').addEventListener('change', e => { S.radius = e.target.value; render() });
 $('sort').addEventListener('change', e => { S.sort = e.target.value; render() });
 $('prem').addEventListener('click', () => { S.prem = !S.prem; render() });
+
+// ---------- Filtro per marchio ----------
+const bpop = $('bpop'), bchip = $('brand');
+function brandUI() {
+  const n = S.brands.length;
+  $('brand-l').textContent = !n ? 'Tutti i marchi' : n <= 2 ? S.brands.join(', ') : `${S.brands[0]}, ${S.brands[1]} +${n - 2}`;
+  bchip.setAttribute('aria-pressed', n > 0);
+  if (!bpop.hidden) brandList();
+}
+function brandList() {
+  const all = new Map(brandCounts);
+  for (const b of S.brands) if (!all.has(b)) all.set(b, 0);
+  const list = [...all].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'it'));
+  const foc = document.activeElement && bpop.contains(document.activeElement) ? document.activeElement.value : null;
+  $('blist').innerHTML = list.length ? list.map(([b, c]) => `<label class="${c ? '' : 'zero'}"><input type="checkbox" value="${esc(b)}"${S.brands.includes(b) ? ' checked' : ''}>${esc(b)}<span class="n">${c || 'nessuno qui'}</span></label>`).join('')
+    : `<p class="none">${S.pos || RT.route ? 'Nessun distributore in zona.' : 'Scegli prima una posizione: qui compaiono i marchi presenti in zona.'}</p>`;
+  $('ball').disabled = !S.brands.length;
+  if (foc != null) for (const i of $('blist').querySelectorAll('input')) if (i.value === foc) i.focus();
+}
+function placePop() {
+  const r = bchip.getBoundingClientRect(), w = bpop.offsetWidth;
+  bpop.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px';
+  bpop.style.top = (r.bottom + 6) + 'px';
+}
+function openPop(open) {
+  bpop.hidden = !open; bchip.setAttribute('aria-expanded', open);
+  if (open) { brandList(); placePop(); (bpop.querySelector('input') || $('ball')).focus() }
+}
+bchip.addEventListener('click', () => openPop(bpop.hidden));
+$('blist').addEventListener('change', e => {
+  const v = e.target.value;
+  S.brands = e.target.checked ? [...S.brands.filter(b => b !== v), v] : S.brands.filter(b => b !== v);
+  render();
+});
+$('ball').addEventListener('click', () => { S.brands = []; render() });
+document.addEventListener('pointerdown', e => { if (!bpop.hidden && !bpop.contains(e.target) && !bchip.contains(e.target)) openPop(false) });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !bpop.hidden) { openPop(false); bchip.focus() } });
+addEventListener('resize', () => { if (!bpop.hidden) placePop() });
+$('chips').addEventListener('scroll', () => { if (!bpop.hidden) placePop() });
 
 setSheet(desk.matches ? 'full' : 'half', false);
 ensureMap();
